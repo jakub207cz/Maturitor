@@ -1,0 +1,350 @@
+import 'dart:math';
+
+String newId() {
+  final r = Random();
+  return DateTime.now().microsecondsSinceEpoch.toRadixString(36) +
+      r.nextInt(1 << 30).toRadixString(36);
+}
+
+/// Klíč dne ve formátu yyyy-mm-dd (lokální čas).
+String dayKey(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+class Source {
+  String id;
+  String title;
+  String text;
+  String kind; // text | pdf | file | image
+  DateTime addedAt;
+
+  Source({
+    required this.id,
+    required this.title,
+    required this.text,
+    this.kind = 'text',
+    DateTime? addedAt,
+  }) : addedAt = addedAt ?? DateTime.now();
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'text': text,
+        'kind': kind,
+        'addedAt': addedAt.toIso8601String(),
+      };
+
+  factory Source.fromJson(Map<String, dynamic> j) => Source(
+        id: j['id'],
+        title: j['title'] ?? 'Zdroj',
+        text: j['text'] ?? '',
+        kind: j['kind'] ?? 'text',
+        addedAt: DateTime.tryParse(j['addedAt'] ?? '') ?? DateTime.now(),
+      );
+}
+
+class Topic {
+  String id;
+  String name;
+  String summary;
+
+  /// Zvládnutí 0..1 (exponenciální průměr skóre).
+  double mastery;
+  int attempts;
+  double scoreSum;
+  DateTime? lastStudied;
+
+  Topic({
+    required this.id,
+    required this.name,
+    this.summary = '',
+    this.mastery = 0,
+    this.attempts = 0,
+    this.scoreSum = 0,
+    this.lastStudied,
+  });
+
+  double get avgScore => attempts == 0 ? 0 : scoreSum / attempts;
+
+  void record(double score) {
+    attempts++;
+    scoreSum += score;
+    mastery = attempts == 1 ? score : mastery * 0.7 + score * 0.3;
+    lastStudied = DateTime.now();
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'summary': summary,
+        'mastery': mastery,
+        'attempts': attempts,
+        'scoreSum': scoreSum,
+        'lastStudied': lastStudied?.toIso8601String(),
+      };
+
+  factory Topic.fromJson(Map<String, dynamic> j) => Topic(
+        id: j['id'],
+        name: j['name'] ?? '',
+        summary: j['summary'] ?? '',
+        mastery: (j['mastery'] ?? 0).toDouble(),
+        attempts: j['attempts'] ?? 0,
+        scoreSum: (j['scoreSum'] ?? 0).toDouble(),
+        lastStudied: j['lastStudied'] == null
+            ? null
+            : DateTime.tryParse(j['lastStudied']),
+      );
+}
+
+class Subject {
+  String id;
+  String name;
+  int colorValue;
+
+  /// Obtížnost 1..10.
+  double difficulty;
+  bool placementDone;
+  bool difficultyLocked;
+  DateTime updatedAt;
+  List<Source> sources;
+  List<Topic> topics;
+
+  Subject({
+    required this.id,
+    required this.name,
+    required this.colorValue,
+    this.difficulty = 3,
+    this.placementDone = false,
+    this.difficultyLocked = false,
+    DateTime? updatedAt,
+    List<Source>? sources,
+    List<Topic>? topics,
+  })  : updatedAt = updatedAt ?? DateTime.now(),
+        sources = sources ?? [],
+        topics = topics ?? [];
+
+  void touch() => updatedAt = DateTime.now();
+
+  bool get hasSources => sources.any((s) => s.text.trim().isNotEmpty);
+
+  int get sourceChars => sources.fold(0, (a, s) => a + s.text.length);
+
+  Topic? topicById(String? id) {
+    for (final t in topics) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'colorValue': colorValue,
+        'difficulty': difficulty,
+        'placementDone': placementDone,
+        'difficultyLocked': difficultyLocked,
+        'updatedAt': updatedAt.toIso8601String(),
+        'sources': sources.map((s) => s.toJson()).toList(),
+        'topics': topics.map((t) => t.toJson()).toList(),
+      };
+
+  factory Subject.fromJson(Map<String, dynamic> j) => Subject(
+        id: j['id'],
+        name: j['name'] ?? '',
+        colorValue: j['colorValue'] ?? 0xFF3F51B5,
+        difficulty: (j['difficulty'] ?? 3).toDouble(),
+        placementDone: j['placementDone'] ?? false,
+        difficultyLocked: j['difficultyLocked'] ?? false,
+        updatedAt: DateTime.tryParse(j['updatedAt'] ?? '') ??
+            DateTime.fromMillisecondsSinceEpoch(0),
+        sources: ((j['sources'] ?? []) as List)
+            .map((e) => Source.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        topics: ((j['topics'] ?? []) as List)
+            .map((e) => Topic.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+      );
+}
+
+class AnswerRecord {
+  String? topicId;
+  String question;
+  String type;
+  double score;
+
+  AnswerRecord({
+    this.topicId,
+    required this.question,
+    required this.type,
+    required this.score,
+  });
+
+  Map<String, dynamic> toJson() =>
+      {'topicId': topicId, 'question': question, 'type': type, 'score': score};
+
+  factory AnswerRecord.fromJson(Map<String, dynamic> j) => AnswerRecord(
+        topicId: j['topicId'],
+        question: j['question'] ?? '',
+        type: j['type'] ?? 'open',
+        score: (j['score'] ?? 0).toDouble(),
+      );
+}
+
+class SessionRecord {
+  String id;
+  String subjectId;
+  String kind; // study | placement
+  DateTime startedAt;
+  int durationSec;
+  double difficultyBefore;
+  double difficultyAfter;
+  List<AnswerRecord> answers;
+
+  SessionRecord({
+    required this.id,
+    required this.subjectId,
+    required this.kind,
+    required this.startedAt,
+    required this.durationSec,
+    required this.difficultyBefore,
+    required this.difficultyAfter,
+    required this.answers,
+  });
+
+  String get day => dayKey(startedAt);
+  int get questionCount => answers.length;
+  double get scorePercent => answers.isEmpty
+      ? 0
+      : answers.fold<double>(0, (a, b) => a + b.score) / answers.length * 100;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'subjectId': subjectId,
+        'kind': kind,
+        'startedAt': startedAt.toIso8601String(),
+        'durationSec': durationSec,
+        'difficultyBefore': difficultyBefore,
+        'difficultyAfter': difficultyAfter,
+        'answers': answers.map((a) => a.toJson()).toList(),
+      };
+
+  factory SessionRecord.fromJson(Map<String, dynamic> j) => SessionRecord(
+        id: j['id'],
+        subjectId: j['subjectId'],
+        kind: j['kind'] ?? 'study',
+        startedAt: DateTime.tryParse(j['startedAt'] ?? '') ?? DateTime.now(),
+        durationSec: j['durationSec'] ?? 0,
+        difficultyBefore: (j['difficultyBefore'] ?? 3).toDouble(),
+        difficultyAfter: (j['difficultyAfter'] ?? 3).toDouble(),
+        answers: ((j['answers'] ?? []) as List)
+            .map((e) => AnswerRecord.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+      );
+}
+
+class AppSettings {
+  String apiKey;
+  String model;
+  DateTime? examDate;
+  int minutesPerSubject;
+  int reminderHour;
+  int reminderMinute;
+  bool remindersEnabled;
+  bool eveningNag;
+  DateTime updatedAt;
+
+  AppSettings({
+    this.apiKey = '',
+    this.model = 'gemini-flash-latest',
+    this.examDate,
+    this.minutesPerSubject = 10,
+    this.reminderHour = 17,
+    this.reminderMinute = 0,
+    this.remindersEnabled = true,
+    this.eveningNag = true,
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+
+  void touch() => updatedAt = DateTime.now();
+
+  Map<String, dynamic> toJson() => {
+        'apiKey': apiKey,
+        'model': model,
+        'examDate': examDate?.toIso8601String(),
+        'minutesPerSubject': minutesPerSubject,
+        'reminderHour': reminderHour,
+        'reminderMinute': reminderMinute,
+        'remindersEnabled': remindersEnabled,
+        'eveningNag': eveningNag,
+        'updatedAt': updatedAt.toIso8601String(),
+      };
+
+  factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
+        apiKey: j['apiKey'] ?? '',
+        model: j['model'] ?? 'gemini-flash-latest',
+        examDate:
+            j['examDate'] == null ? null : DateTime.tryParse(j['examDate']),
+        minutesPerSubject: j['minutesPerSubject'] ?? 10,
+        reminderHour: j['reminderHour'] ?? 17,
+        reminderMinute: j['reminderMinute'] ?? 0,
+        remindersEnabled: j['remindersEnabled'] ?? true,
+        eveningNag: j['eveningNag'] ?? true,
+        updatedAt: DateTime.tryParse(j['updatedAt'] ?? '') ??
+            DateTime.fromMillisecondsSinceEpoch(0),
+      );
+}
+
+/// Otázka vygenerovaná AI (neukládá se trvale).
+class Question {
+  String type; // mcq | open | flashcard
+  String? topicId;
+  String question;
+  List<String> options;
+  int correctIndex;
+  String answer;
+  String explanation;
+  String sourceQuote;
+  double level;
+
+  Question({
+    required this.type,
+    this.topicId,
+    required this.question,
+    this.options = const [],
+    this.correctIndex = 0,
+    this.answer = '',
+    this.explanation = '',
+    this.sourceQuote = '',
+    this.level = 3,
+  });
+
+  factory Question.fromJson(Map<String, dynamic> j, double level) {
+    var type = (j['type'] ?? 'open').toString().toLowerCase();
+    final opts = ((j['options'] ?? []) as List).map((e) => '$e').toList();
+    if (type == 'mcq' && opts.length < 2) type = 'open';
+    if (!['mcq', 'open', 'flashcard'].contains(type)) type = 'open';
+    var ci = (j['correctIndex'] is int)
+        ? j['correctIndex'] as int
+        : int.tryParse('${j['correctIndex']}') ?? 0;
+    if (ci < 0 || ci >= opts.length) ci = 0;
+    return Question(
+      type: type,
+      topicId: j['topicId']?.toString(),
+      question: '${j['question'] ?? ''}',
+      options: opts,
+      correctIndex: ci,
+      answer: '${j['answer'] ?? ''}',
+      explanation: '${j['explanation'] ?? ''}',
+      sourceQuote: '${j['sourceQuote'] ?? ''}',
+      level: (j['level'] is num) ? (j['level'] as num).toDouble() : level,
+    );
+  }
+}
+
+class Evaluation {
+  double score;
+  String verdict;
+  String feedback;
+  Evaluation(this.score, this.verdict, this.feedback);
+}
