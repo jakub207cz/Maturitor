@@ -495,6 +495,8 @@ class ExamTest {
   String id;
   String title;
   String origin; // import | ai
+  /// Id testu z katalogu CERMAT (cermat_catalog.json), pokud byl importován z něj.
+  String? catalogId;
   DateTime createdAt;
   int timeLimitMin;
   List<ExamPassage> passages;
@@ -507,6 +509,7 @@ class ExamTest {
     required this.id,
     required this.title,
     required this.origin,
+    this.catalogId,
     DateTime? createdAt,
     this.timeLimitMin = 0,
     List<ExamPassage>? passages,
@@ -530,6 +533,7 @@ class ExamTest {
         'id': id,
         'title': title,
         'origin': origin,
+        'catalogId': ?catalogId,
         'createdAt': createdAt.toIso8601String(),
         'timeLimitMin': timeLimitMin,
         'passages': passages.map((p) => p.toJson()).toList(),
@@ -541,6 +545,7 @@ class ExamTest {
         id: j['id'],
         title: j['title'] ?? 'Test',
         origin: j['origin'] ?? 'import',
+        catalogId: j['catalogId'],
         createdAt: DateTime.tryParse(j['createdAt'] ?? '') ?? DateTime.now(),
         timeLimitMin: j['timeLimitMin'] ?? 0,
         passages: ((j['passages'] ?? []) as List)

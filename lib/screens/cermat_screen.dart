@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../cermat_catalog.dart';
 import '../common.dart';
 import '../models.dart';
 import 'exam_screen.dart';
@@ -30,6 +31,35 @@ class CermatScreen extends StatefulWidget {
 class _CermatScreenState extends State<CermatScreen> {
   Subject get s => widget.subject;
   String get format => s.cermat ?? 'CJL';
+  late final Future<List<CatalogTest>> _catalog = CermatCatalog.load();
+
+  ExamTest? _imported(CatalogTest c) {
+    for (final t in s.tests) {
+      if (t.catalogId == c.id) return t;
+    }
+    return null;
+  }
+
+  Future<void> _openTest(ExamTest t) async {
+    await Navigator.push(
+        context, MaterialPageRoute(builder: (_) => ExamScreen(subject: s, test: t)));
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _importCatalog(CatalogTest c) async {
+    final existing = _imported(c);
+    if (existing != null) return _openTest(existing);
+    if (_needKey()) return;
+    final t = await withProgress(
+        context,
+        'Stahuji ${c.title} z cermat.gov.cz a AI ho převádí na úlohy… (1–3 minuty)',
+        () async => gemini.importExam(format, await CermatCatalog.download(c)));
+    if (t == null) return;
+    t
+      ..title = c.title
+      ..catalogId = c.id;
+    _added(t);
+  }
 
   void _added(ExamTest? t) {
     if (t == null) return;
@@ -76,7 +106,7 @@ class _CermatScreenState extends State<CermatScreen> {
         title: const Text('Stáhnout test z odkazu'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           const Text(
-              'Na maturita.cermat.cz otevři Didaktické testy, vyber test a zkopíruj odkaz na PDF. '
+              'Na maturita.cermat.gov.cz otevři Testy a zadání z předchozích období, vyber test a zkopíruj odkaz na PDF. '
               'Nejlepší je „komentovaná verze“ nebo test s klíčem řešení.'),
           TextField(
             controller: c,
@@ -118,7 +148,7 @@ class _CermatScreenState extends State<CermatScreen> {
         children: [
           Text(
             'Procvičuj ${cermatLabel(format)} ve formátu maturitního didaktického testu. '
-            'Oficiální testy stáhneš zdarma na maturita.cermat.cz (Didaktické testy). '
+            'Oficiální testy z minulých let najdeš níže. '
             'Hranice úspěšnosti je ${cermatPassPercent.round()} %.',
           ),
           if (format == 'AJ')
@@ -150,7 +180,7 @@ class _CermatScreenState extends State<CermatScreen> {
           if (s.tests.isEmpty)
             const Padding(
               padding: EdgeInsets.only(top: 8),
-              child: Text('Zatím žádné testy. Importuj oficiální test, nebo si nech vygenerovat cvičný.'),
+              child: Text('Zatím žádné testy. Vyber si test z minulých let níže, nebo si nech vygenerovat cvičný.'),
             ),
           for (final t in s.tests)
             Card(
@@ -176,15 +206,51 @@ class _CermatScreenState extends State<CermatScreen> {
                   itemBuilder: (_) =>
                       const [PopupMenuItem(value: 'delete', child: Text('Smazat'))],
                 ),
-                onTap: () async {
-                  await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => ExamScreen(subject: s, test: t)));
-                  if (mounted) setState(() {});
-                },
+                onTap: () => _openTest(t),
               ),
             ),
+          const SizedBox(height: 20),
+          Text('Testy z minulých let', style: tt.titleMedium),
+          Text(
+            'Oficiální didaktické testy z maturita.cermat.gov.cz. Klepnutím se stáhne zadání '
+            'i klíč a AI z nich udělá interaktivní test (stačí jednou, pak je v Mých testech).',
+            style: tt.bodySmall,
+          ),
+          FutureBuilder<List<CatalogTest>>(
+            future: _catalog,
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return const Text('Seznam testů se nepodařilo načíst.');
+              }
+              if (!snap.hasData) {
+                return const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Center(child: CircularProgressIndicator()));
+              }
+              return Column(children: [
+                for (final c in snap.data!.where((c) => c.format == format))
+                  Builder(builder: (context) {
+                    final done = _imported(c);
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Icon(done == null
+                          ? Icons.cloud_download_outlined
+                          : Icons.check_circle,
+                          color: done == null ? null : Colors.green),
+                      title: Text(c.title),
+                      subtitle: done == null
+                          ? null
+                          : Text(done.results.isEmpty
+                              ? 'Importováno, zatím bez pokusu'
+                              : 'Nejlepší výsledek ${done.results.reduce((a, b) => a > b ? a : b).round()} %'),
+                      trailing: Icon(done == null ? Icons.add : Icons.play_arrow),
+                      onTap: () => _importCatalog(c),
+                    );
+                  }),
+              ]);
+            },
+          ),
         ],
       ),
     );
