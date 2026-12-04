@@ -51,6 +51,45 @@ String _difficultyGuide(double d) {
   };
 }
 
+Map<String, dynamic> _obj(Map<String, dynamic> props, [List<String>? req]) => {
+      'type': 'OBJECT',
+      'properties': props,
+      'required': req ?? props.keys.toList(),
+    };
+const _str = {'type': 'STRING'};
+Map<String, dynamic> _arr(Map<String, dynamic> items) =>
+    {'type': 'ARRAY', 'items': items};
+
+final _topicsSchema = _obj({
+  'topics': _arr(_obj({'id': _str, 'name': _str, 'summary': _str}, ['name', 'summary'])),
+});
+
+final _questionsSchema = _obj({
+  'questions': _arr(_obj({
+    'type': {
+      'type': 'STRING',
+      'enum': ['mcq', 'open', 'flashcard']
+    },
+    'topicId': _str,
+    'level': {'type': 'INTEGER'},
+    'question': _str,
+    'options': _arr(_str),
+    'correctIndex': {'type': 'INTEGER'},
+    'answer': _str,
+    'explanation': _str,
+    'sourceQuote': _str,
+  }, ['type', 'topicId', 'level', 'question', 'answer', 'explanation'])),
+});
+
+final _evalSchema = _obj({
+  'score': {'type': 'NUMBER'},
+  'verdict': {
+    'type': 'STRING',
+    'enum': ['správně', 'částečně', 'špatně']
+  },
+  'feedback': _str,
+});
+
 class GeminiClient {
   final String apiKey;
   final String model;
@@ -61,7 +100,7 @@ class GeminiClient {
   Future<GeminiResult> _generate({
     required List<Map<String, dynamic>> contents,
     String? system,
-    bool json = false,
+    Map<String, dynamic>? schema,
     bool webSearch = false,
     double temperature = 0.7,
   }) async {
@@ -73,7 +112,10 @@ class GeminiClient {
       'contents': contents,
       'generationConfig': {
         'temperature': temperature,
-        if (json) 'responseMimeType': 'application/json',
+        if (schema != null) ...{
+          'responseMimeType': 'application/json',
+          'responseSchema': schema,
+        },
       },
       if (system != null)
         'systemInstruction': {
@@ -133,7 +175,8 @@ class GeminiClient {
     return GeminiResult(text, links);
   }
 
-  Future<Map<String, dynamic>> _json(String prompt,
+  /// Strukturovaná odpověď podle [schema] (Gemini responseSchema).
+  Future<Map<String, dynamic>> _json(String prompt, Map<String, dynamic> schema,
       {String? system, double temperature = 0.7}) async {
     final r = await _generate(
       contents: [
@@ -145,15 +188,10 @@ class GeminiClient {
         }
       ],
       system: system,
-      json: true,
+      schema: schema,
       temperature: temperature,
     );
-    var t = r.text.trim();
-    // pro jistotu odstranit případné ```json bloky
-    t = t.replaceAll(RegExp(r'^```(json)?\s*'), '').replaceAll(RegExp(r'```$'), '');
-    final v = jsonDecode(t);
-    if (v is List) return {'items': v};
-    return Map<String, dynamic>.from(v);
+    return Map<String, dynamic>.from(jsonDecode(r.text));
   }
 
   /// Seznam modelů dostupných pro tento klíč (pro výběr v nastavení).
@@ -218,19 +256,26 @@ class GeminiClient {
       'Komunikuj česky (u angličtiny mohou být otázky a odpovědi anglicky, zpětná vazba česky).\n\n'
       '=== ZDROJE ===\n${sourcesContext(s)}=== KONEC ZDROJŮ ===';
 
-  Future<List<Topic>> extractTopics(Subject s) async {
-    final existing = s.topics.map((t) => t.name).join('; ');
+  /// Témata ze zdrojů. U témat, která už existují, vrací jejich `id`.
+  Future<List<({String? id, String name, String summary})>> extractTopics(
+      Subject s) async {
+    final existing =
+        s.topics.map((t) => '- id="${t.id}": ${t.name}').join('\n');
     final j = await _json(
       'Rozděl učivo ze zdrojů na 5–25 maturitních témat (okruhů) vhodných k procvičování. '
-      '${existing.isEmpty ? '' : 'Už existující témata (zachovej je se stejným názvem, pokud stále odpovídají, a přidej chybějící): $existing. '}'
-      'Vrať JSON: {"topics":[{"name":"krátký název","summary":"1–2 věty, co téma obsahuje"}]}',
+      'Každé téma: krátký název a 1–2 věty, co obsahuje. '
+      '${existing.isEmpty ? '' : 'Už existující témata – pokud stále odpovídají, vrať je s jejich id (název můžeš zpřesnit), a přidej chybějící bez id:\n$existing'}',
+      _topicsSchema,
       system: _baseSystem(s),
       temperature: 0.3,
     );
-    final list = (j['topics'] ?? j['items'] ?? []) as List;
     return [
-      for (final t in list)
-        Topic(id: newId(), name: '${t['name']}', summary: '${t['summary'] ?? ''}')
+      for (final t in j['topics'] as List)
+        (
+          id: (t['id'] as String?)?.trim(),
+          name: '${t['name']}',
+          summary: '${t['summary'] ?? ''}'
+        )
     ];
   }
 
@@ -259,30 +304,32 @@ class GeminiClient {
       'mcq = výběr ze 4 možností s jednou správnou; open = otevřená otázka, odpověď 1–5 vět nebo výpočet; '
       'flashcard = kartička (pojem/otázka na přední straně, stručná odpověď na zadní).\n'
       'Každá otázka musí jít zodpovědět jen ze zdrojů. $avoidText\n\n'
-      'Vrať JSON: {"questions":[{"type":"mcq|open|flashcard","topicId":"id tématu","level":5,'
-      '"question":"...","options":["A","B","C","D"],"correctIndex":0,'
-      '"answer":"vzorová/správná odpověď","explanation":"krátké vysvětlení proč",'
-      '"sourceQuote":"krátká citace ze zdroje, ze které otázka vychází"}]}. '
-      'U typů open a flashcard dej options prázdné.',
+      'Pole: topicId = id tématu, level = obtížnost 1–10, answer = vzorová/správná odpověď, '
+      'explanation = krátké vysvětlení proč, sourceQuote = krátká citace ze zdroje. '
+      'U mcq vyplň options (4) a correctIndex; u open a flashcard nech options prázdné.',
+      _questionsSchema,
       system: _baseSystem(s),
       temperature: 0.9,
     );
-    final list = (j['questions'] ?? j['items'] ?? []) as List;
+    final list = j['questions'] as List;
     return [
       for (final q in list)
         Question.fromJson(Map<String, dynamic>.from(q), difficulty)
     ].where((q) => q.question.trim().isNotEmpty).toList();
   }
 
+  /// Hodnocení otevřené odpovědi. Posílá jen otázku, vzorovou odpověď a citaci
+  /// ze zdroje (ne celé zdroje) – je to rychlé a šetří limity API.
   Future<Evaluation> evaluate(Subject s, Question q, String answer) async {
     final j = await _json(
-      'Ohodnoť odpověď studenta.\n'
+      'Jsi učitel předmětu „${s.name}“ a hodnotíš odpověď studenta u maturitního procvičování.\n'
       'OTÁZKA: ${q.question}\nVZOROVÁ ODPOVĚĎ: ${q.answer}\n'
+      '${q.sourceQuote.isEmpty ? '' : 'CITACE ZE ZDROJE: ${q.sourceQuote}\n'}'
       'ODPOVĚĎ STUDENTA: ${answer.trim().isEmpty ? '(bez odpovědi)' : answer}\n\n'
-      'Hodnoť věcnou správnost a úplnost podle zdrojů, ne stylistiku ani pravopis (u češtiny/angličtiny jazykovou správnost ber v úvahu jen pokud je předmětem otázky). '
-      'Vrať JSON: {"score":0.0-1.0,"verdict":"správně|částečně|špatně",'
-      '"feedback":"2–5 vět česky: co bylo dobře, co chybí nebo je špatně a jak to správně je"}',
-      system: _baseSystem(s),
+      'Hodnoť věcnou správnost a úplnost vůči vzorové odpovědi, ne stylistiku ani pravopis '
+      '(u češtiny/angličtiny jazykovou správnost ber v úvahu jen pokud je předmětem otázky). '
+      'score 0–1; feedback 2–5 vět česky: co bylo dobře, co chybí nebo je špatně a jak to správně je.',
+      _evalSchema,
       temperature: 0.2,
     );
     final score = (num.tryParse('${j['score']}') ?? 0).toDouble().clamp(0.0, 1.0);

@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../common.dart';
 import '../gemini.dart';
 import '../models.dart';
-import '../notifications.dart';
 import '../planner.dart';
 import 'tutor_screen.dart';
 
@@ -31,7 +30,6 @@ class _StudyScreenState extends State<StudyScreen> {
 
   final List<Question> _queue = [];
   final List<AnswerRecord> _answers = [];
-  final List<(double, double)> _placementResults = [];
   final List<String> _asked = [];
   Future<void>? _loading;
   String? _error;
@@ -47,7 +45,9 @@ class _StudyScreenState extends State<StudyScreen> {
   final _answerCtrl = TextEditingController();
 
   int get _targetSec => store.settings.minutesPerSubject * 60;
-  int get _alreadyTodaySec => planner.secondsOn(s.id, dayKey(DateTime.now()));
+  /// Co už bylo dnes odstudováno před touto lekcí (během lekce se nemění).
+  late final int _alreadyTodaySec =
+      planner.secondsOn(s.id, dayKey(DateTime.now()));
 
   @override
   void initState() {
@@ -59,10 +59,8 @@ class _StudyScreenState extends State<StudyScreen> {
           !_goalShown &&
           _alreadyTodaySec + _watch.elapsed.inSeconds >= _targetSec) {
         _goalShown = true;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('🎉 Dnešní cíl pro tento předmět splněn! Můžeš pokračovat nebo skončit.'),
-          duration: Duration(seconds: 5),
-        ));
+        showInfo(context,
+            '🎉 Dnešní cíl pro tento předmět splněn! Můžeš pokračovat nebo skončit.');
       }
     });
     _goalShown = _alreadyTodaySec >= _targetSec;
@@ -147,11 +145,13 @@ class _StudyScreenState extends State<StudyScreen> {
   void _record(double score) {
     final q = _q!;
     _answers.add(AnswerRecord(
-        topicId: q.topicId, question: q.question, type: q.type, score: score));
+        topicId: q.topicId,
+        question: q.question,
+        type: q.type,
+        score: score,
+        level: q.level));
     s.topicById(q.topicId)?.record(score);
-    if (widget.placement) {
-      _placementResults.add((q.level, score));
-    } else if (!s.difficultyLocked) {
+    if (!widget.placement && !s.difficultyLocked) {
       s.difficulty = Planner.adjust(s.difficulty, score, q.level);
     }
     store.updateSubject(s);
@@ -203,8 +203,9 @@ class _StudyScreenState extends State<StudyScreen> {
     if (_saved) return;
     _saved = true;
     _watch.stop();
-    if (widget.placement && _placementResults.isNotEmpty) {
-      s.difficulty = Planner.placementResult(_placementResults);
+    if (widget.placement && _answers.isNotEmpty) {
+      s.difficulty =
+          Planner.placementResult([for (final a in _answers) (a.level, a.score)]);
       s.placementDone = true;
       store.updateSubject(s);
     }
@@ -218,10 +219,7 @@ class _StudyScreenState extends State<StudyScreen> {
       difficultyAfter: s.difficulty,
       answers: _answers,
     );
-    if (_answers.isNotEmpty || rec.durationSec >= 60) {
-      store.addSession(rec);
-      Reminders.reschedule(store);
-    }
+    if (_answers.isNotEmpty || rec.durationSec >= 60) store.addSession(rec);
     if (!mounted) return;
     await showDialog(
       context: context,
@@ -254,9 +252,7 @@ class _StudyScreenState extends State<StudyScreen> {
     final cs = Theme.of(context).colorScheme;
     final elapsed = _watch.elapsed.inSeconds;
     final remaining = _targetSec - _alreadyTodaySec - elapsed;
-    final avg = _answers.isEmpty
-        ? null
-        : _answers.fold<double>(0, (a, b) => a + b.score) / _answers.length;
+    final avg = averageScore(_answers);
 
     return PopScope(
       canPop: _saved,
@@ -355,9 +351,9 @@ class _StudyScreenState extends State<StudyScreen> {
           SelectableText(q.question,
               style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 16),
-        if (q.type == 'mcq') ..._mcq(q, cs),
+        if (q.type == 'mcq') ..._mcq(q),
         if (q.type == 'open') ..._open(q),
-        if (_eval != null) ..._feedback(q, cs),
+        if (_eval != null) ..._feedback(q),
       ],
     );
   }
@@ -408,7 +404,7 @@ class _StudyScreenState extends State<StudyScreen> {
     );
   }
 
-  List<Widget> _mcq(Question q, ColorScheme cs) => [
+  List<Widget> _mcq(Question q) => [
         for (var i = 0; i < q.options.length; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -459,7 +455,7 @@ class _StudyScreenState extends State<StudyScreen> {
           ]),
       ];
 
-  List<Widget> _feedback(Question q, ColorScheme cs) {
+  List<Widget> _feedback(Question q) {
     final e = _eval!;
     final good = e.score >= 0.8;
     final mid = e.score >= 0.4;

@@ -146,14 +146,30 @@ class Subject {
     deletedIds.add(src.id);
   }
 
+  /// Sloučí témata z AI: existující (podle id, případně názvu) aktualizuje, nová přidá.
+  /// Vrací počet nově přidaných.
+  int upsertTopics(Iterable<({String? id, String name, String summary})> found) {
+    var added = 0;
+    for (final f in found) {
+      final ex = topicById(f.id) ??
+          topics.where((t) => t.name.toLowerCase().trim() == f.name.toLowerCase().trim()).firstOrNull;
+      if (ex != null) {
+        if (f.name.trim().isNotEmpty) ex.name = f.name.trim();
+        if (f.summary.isNotEmpty) ex.summary = f.summary;
+      } else if (f.name.trim().isNotEmpty) {
+        topics.add(Topic(id: newId(), name: f.name.trim(), summary: f.summary));
+        added++;
+      }
+    }
+    return added;
+  }
+
   void removeTopic(Topic t) {
     topics.remove(t);
     deletedIds.add(t.id);
   }
 
   bool get hasSources => sources.any((s) => s.text.trim().isNotEmpty);
-
-  int get sourceChars => sources.fold(0, (a, s) => a + s.text.length);
 
   Topic? topicById(String? id) {
     for (final t in topics) {
@@ -199,24 +215,37 @@ class AnswerRecord {
   String question;
   String type;
   double score;
+  double level;
 
   AnswerRecord({
     this.topicId,
     required this.question,
     required this.type,
     required this.score,
+    this.level = 0,
   });
 
-  Map<String, dynamic> toJson() =>
-      {'topicId': topicId, 'question': question, 'type': type, 'score': score};
+  Map<String, dynamic> toJson() => {
+        'topicId': topicId,
+        'question': question,
+        'type': type,
+        'score': score,
+        'level': level,
+      };
 
   factory AnswerRecord.fromJson(Map<String, dynamic> j) => AnswerRecord(
         topicId: j['topicId'],
         question: j['question'] ?? '',
         type: j['type'] ?? 'open',
         score: (j['score'] ?? 0).toDouble(),
+        level: (j['level'] ?? 0).toDouble(),
       );
 }
+
+/// Průměrné skóre 0..1, nebo null, když nejsou odpovědi.
+double? averageScore(Iterable<AnswerRecord> answers) => answers.isEmpty
+    ? null
+    : answers.fold<double>(0, (a, b) => a + b.score) / answers.length;
 
 class SessionRecord {
   String id;
@@ -239,11 +268,9 @@ class SessionRecord {
     required this.answers,
   });
 
-  String get day => dayKey(startedAt);
+  late final String day = dayKey(startedAt);
   int get questionCount => answers.length;
-  double get scorePercent => answers.isEmpty
-      ? 0
-      : answers.fold<double>(0, (a, b) => a + b.score) / answers.length * 100;
+  double get scorePercent => (averageScore(answers) ?? 0) * 100;
 
   Map<String, dynamic> toJson() => {
         'id': id,

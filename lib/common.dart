@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'gemini.dart';
+import 'models.dart';
 import 'store.dart';
 
 /// Globální úložiště dat aplikace (načte se v main()).
@@ -51,5 +52,50 @@ Future<T?> withProgress<T>(
       showError(context, e);
     }
     return null;
+  }
+}
+
+/// Potvrzovací dialog. Vrací true jen při potvrzení.
+Future<bool> confirm(BuildContext context, String title,
+    {String? body, String ok = 'Ano', String cancel = 'Zrušit'}) async {
+  final r = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: body == null ? null : Text(body),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, false), child: Text(cancel)),
+        FilledButton(
+            onPressed: () => Navigator.pop(ctx, true), child: Text(ok)),
+      ],
+    ),
+  );
+  return r == true;
+}
+
+/// Barva podle skóre / zvládnutí 0..1.
+Color scoreColor(double v) => v >= 0.8
+    ? Colors.green
+    : v >= 0.5
+        ? Colors.orange
+        : Colors.red;
+
+/// Kulatá ikonka předmětu (barva + první písmeno).
+class SubjectAvatar extends StatelessWidget {
+  final Subject? subject;
+  final double? radius;
+  const SubjectAvatar(this.subject, {super.key, this.radius});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = subject?.name ?? '';
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: Color(subject?.colorValue ?? 0xFF888888),
+      child: Text(name.isEmpty ? '?' : name.characters.first,
+          style: TextStyle(
+              color: Colors.white, fontSize: radius == null ? null : radius! * 0.8)),
+    );
   }
 }

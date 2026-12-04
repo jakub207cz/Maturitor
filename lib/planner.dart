@@ -8,6 +8,16 @@ class Planner {
   final AppStore store;
   Planner(this.store);
 
+  /// Sekundy učení: den → předmět → sekundy (spočítá se jednou za Planner).
+  late final Map<String, Map<String, int>> _secIndex = () {
+    final m = <String, Map<String, int>>{};
+    for (final r in store.sessions) {
+      final day = m.putIfAbsent(r.day, () => {});
+      day[r.subjectId] = (day[r.subjectId] ?? 0) + r.durationSec;
+    }
+    return m;
+  }();
+
   AppSettings get _s => store.settings;
 
   /// Předměty, které se dají učit (mají zdroje a témata).
@@ -23,9 +33,12 @@ class Planner {
   }
 
   /// Odstudované sekundy pro předmět v daný den.
-  int secondsOn(String subjectId, String day) => store.sessions
-      .where((r) => r.subjectId == subjectId && r.day == day)
-      .fold(0, (a, r) => a + r.durationSec);
+  int secondsOn(String subjectId, String day) =>
+      _secIndex[day]?[subjectId] ?? 0;
+
+  /// Odstudované sekundy za den (všechny předměty).
+  int secondsOnDay(String day) =>
+      _secIndex[day]?.values.fold<int>(0, (a, b) => a + b) ?? 0;
 
   double progressToday(Subject s) =>
       (secondsOn(s.id, dayKey(DateTime.now())) / 60 / targetMinutes)
@@ -44,15 +57,13 @@ class Planner {
     final today = dateOnly(DateTime.now());
     if (d.isAfter(today)) return DayStatus.future;
     final key = dayKey(d);
-    final daySessions = store.sessions.where((r) => r.day == key).toList();
-    if (d.isBefore(dateOnly(store.createdAt)) && daySessions.isEmpty) {
-      return DayStatus.beforeStart;
-    }
-    if (daySessions.isEmpty) {
+    final studied = _secIndex[key];
+    if (studied == null) {
+      if (d.isBefore(dateOnly(store.createdAt))) return DayStatus.beforeStart;
       return d == today ? DayStatus.future : DayStatus.missed;
     }
-    final subjIds = daySessions.map((r) => r.subjectId).toSet();
-    final subs = store.subjects.where((s) => subjIds.contains(s.id) || s.canStudy);
+    final subs = store.subjects
+        .where((s) => studied.containsKey(s.id) || s.canStudy);
     final allDone = subs.isNotEmpty &&
         subs.every((s) => secondsOn(s.id, key) >= targetMinutes * 60);
     return allDone ? DayStatus.done : DayStatus.partial;
@@ -61,7 +72,7 @@ class Planner {
   /// Série dní, kdy se aspoň trochu učilo (dnešek se počítá, pokud už proběhl).
   int get streak {
     var d = dateOnly(DateTime.now());
-    final days = store.sessions.map((r) => r.day).toSet();
+    final days = _secIndex.keys.toSet();
     if (!days.contains(dayKey(d))) d = addDays(d, -1);
     var n = 0;
     while (days.contains(dayKey(d))) {
@@ -99,7 +110,7 @@ class Planner {
     list.sort((a, b) {
       if ((a.attempts == 0) != (b.attempts == 0)) return a.attempts == 0 ? -1 : 1;
       final m = a.mastery.compareTo(b.mastery);
-      if (m.abs() > 0 && (a.mastery - b.mastery).abs() > 0.1) return m;
+      if ((a.mastery - b.mastery).abs() > 0.1) return m;
       final la = a.lastStudied ?? DateTime(2000);
       final lb = b.lastStudied ?? DateTime(2000);
       return la.compareTo(lb);
@@ -109,22 +120,16 @@ class Planner {
 
   /// Témata na daný den (0 = dnes). Posledních 7 dní před maturitou = opakování slabých míst.
   List<Topic> topicsForDay(Subject s, int dayOffset, {int perDay = 2}) {
-    final pri = prioritizedTopics(s);
-    if (pri.isEmpty) return [];
+    if (s.topics.isEmpty) return [];
     final dte = daysToExam;
-    if (dte != null && dte - dayOffset <= 7) {
-      // závěrečné opakování: nejslabší témata
-      final weak = [...s.topics]..sort((a, b) => a.mastery.compareTo(b.mastery));
-      final start = (dayOffset * perDay) % weak.length;
-      return [
-        for (var i = 0; i < perDay && i < weak.length; i++)
-          weak[(start + i) % weak.length]
-      ];
-    }
-    final start = (dayOffset * perDay) % pri.length;
+    final finalWeek = dte != null && dte - dayOffset <= 7;
+    final list = finalWeek
+        ? ([...s.topics]..sort((a, b) => a.mastery.compareTo(b.mastery)))
+        : prioritizedTopics(s);
+    final start = (dayOffset * perDay) % list.length;
     return [
-      for (var i = 0; i < perDay && i < pri.length; i++)
-        pri[(start + i) % pri.length]
+      for (var i = 0; i < perDay && i < list.length; i++)
+        list[(start + i) % list.length]
     ];
   }
 

@@ -110,10 +110,7 @@ class HomeScreen extends StatelessWidget {
             for (final s in inactive)
               Card(
                 child: ListTile(
-                  leading: CircleAvatar(
-                      backgroundColor: Color(s.colorValue),
-                      child: Text(s.name[0],
-                          style: const TextStyle(color: Colors.white))),
+                  leading: SubjectAvatar(s),
                   title: Text(s.name),
                   subtitle: Text(s.hasSources
                       ? 'Zdroje jsou, chybí témata – vygeneruj je'
@@ -165,7 +162,7 @@ class _SubjectTodayCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = subject;
     final p = planner.progressToday(s);
-    final mins = (planner.secondsOn(s.id, dayKey(DateTime.now())) / 60).floor();
+    final mins = planner.secondsOn(s.id, dayKey(DateTime.now())) ~/ 60;
     final topics = planner.topicsForDay(s, 0);
     final color = Color(s.colorValue);
     return Card(
@@ -179,11 +176,7 @@ class _SubjectTodayCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(children: [
-                CircleAvatar(
-                    radius: 16,
-                    backgroundColor: color,
-                    child: Text(s.name[0],
-                        style: const TextStyle(color: Colors.white))),
+                SubjectAvatar(s, radius: 16),
                 const SizedBox(width: 10),
                 Expanded(
                     child: Text(s.name,
@@ -226,34 +219,21 @@ class _SubjectTodayCard extends StatelessWidget {
   }
 }
 
-/// Spustí učení; pokud předmět ještě nemá vstupní test, nabídne ho.
-Future<void> startStudy(BuildContext context, Subject s) async {
+/// Spustí učení. Pokud předmět ještě nemá vstupní test, nabídne ho
+/// ([placement] = true spustí vstupní test rovnou).
+Future<void> startStudy(BuildContext context, Subject s,
+    {bool placement = false}) async {
   if (!hasApiKey) {
     showError(context, 'Nejdřív vlož Gemini API klíč v Nastavení.');
     return;
   }
-  var placement = false;
-  if (!s.placementDone) {
-    final r = await showDialog<String>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Vstupní test'),
-        content: const Text(
-            'Krátký test (8 otázek od lehkých po těžké) určí tvou počáteční obtížnost. '
-            'Obtížnost si pak můžeš kdykoli upravit ručně.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, 'skip'),
-              child: const Text('Přeskočit')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, 'test'),
-              child: const Text('Spustit test')),
-        ],
-      ),
-    );
-    if (r == null) return;
-    placement = r == 'test';
-    if (r == 'skip') {
+  if (!placement && !s.placementDone) {
+    placement = await confirm(context, 'Vstupní test',
+        body: 'Krátký test (8 otázek od lehkých po těžké) určí tvou počáteční obtížnost. '
+            'Obtížnost si pak můžeš kdykoli upravit ručně.',
+        ok: 'Spustit test',
+        cancel: 'Přeskočit');
+    if (!placement) {
       s.placementDone = true;
       store.updateSubject(s);
     }

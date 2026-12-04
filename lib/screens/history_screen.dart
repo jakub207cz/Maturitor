@@ -5,6 +5,22 @@ import '../common.dart';
 import '../models.dart';
 import '../planner.dart';
 
+extension on DayStatus {
+  Color get color => switch (this) {
+        DayStatus.done => Colors.green,
+        DayStatus.partial => Colors.orange,
+        DayStatus.missed => Colors.red.shade300,
+        _ => Colors.grey.withValues(alpha: 0.25),
+      };
+
+  String get label => switch (this) {
+        DayStatus.done => 'splněno',
+        DayStatus.partial => 'částečně',
+        DayStatus.missed => 'vynecháno',
+        _ => 'nic / budoucnost',
+      };
+}
+
 class HistoryScreen extends StatelessWidget {
   const HistoryScreen({super.key});
 
@@ -12,13 +28,11 @@ class HistoryScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final planner = Planner(store);
     final tt = Theme.of(context).textTheme;
-    final sessions = [...store.sessions]
-      ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    // relace jsou v úložišti seřazené podle času → stačí vzít konec
+    final recent = store.sessions.reversed.take(60).toList();
     final totalMin = store.sessions.fold<int>(0, (a, r) => a + r.durationSec) / 60;
     final answered = store.sessions.expand((r) => r.answers).toList();
-    final avg = answered.isEmpty
-        ? null
-        : answered.fold<double>(0, (a, b) => a + b.score) / answered.length;
+    final avg = averageScore(answered);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Historie a statistiky')),
@@ -39,35 +53,26 @@ class HistoryScreen extends StatelessWidget {
           _Calendar(planner: planner),
           const SizedBox(height: 6),
           Wrap(spacing: 12, children: [
-            _legend(Colors.green, 'splněno'),
-            _legend(Colors.orange, 'částečně'),
-            _legend(Colors.red.shade300, 'vynecháno'),
-            _legend(Colors.grey.withValues(alpha: 0.25), 'nic / budoucnost'),
+            for (final st in [DayStatus.done, DayStatus.partial, DayStatus.missed, DayStatus.future])
+              _legend(st.color, st.label),
           ]),
           const SizedBox(height: 20),
           Text('Minuty za posledních 14 dní', style: tt.titleMedium),
           const SizedBox(height: 8),
-          _MinutesChart(),
+          _MinutesChart(planner: planner),
           const SizedBox(height: 20),
           Text('Podle předmětů', style: tt.titleMedium),
-          for (final s in store.subjects) _SubjectStats(subject: s),
+          for (final s in store.subjects) _SubjectStats(subject: s, planner: planner),
           const SizedBox(height: 20),
           Text('Poslední lekce', style: tt.titleMedium),
-          if (sessions.isEmpty) const Text('Zatím žádné záznamy.'),
-          for (final r in sessions.take(60))
+          if (recent.isEmpty) const Text('Zatím žádné záznamy.'),
+          for (final (r, subj) in recent.map((r) => (r, store.subjectById(r.subjectId))))
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
-              leading: CircleAvatar(
-                radius: 14,
-                backgroundColor:
-                    Color(store.subjectById(r.subjectId)?.colorValue ?? 0xFF888888),
-                child: Text(
-                    (store.subjectById(r.subjectId)?.name ?? '?')[0],
-                    style: const TextStyle(color: Colors.white, fontSize: 12)),
-              ),
+              leading: SubjectAvatar(subj, radius: 14),
               title: Text(
-                  '${store.subjectById(r.subjectId)?.name ?? 'Smazaný předmět'}'
+                  '${subj?.name ?? 'Smazaný předmět'}'
                   '${r.kind == 'placement' ? ' · vstupní test' : ''}'),
               subtitle: Text(
                   '${DateFormat('d. M. y HH:mm', 'cs_CZ').format(r.startedAt)} · '
@@ -156,30 +161,16 @@ class _Calendar extends StatelessWidget {
 
   Widget _cell(BuildContext context, DateTime day) {
     final st = planner.statusOf(day);
-    final color = switch (st) {
-      DayStatus.done => Colors.green,
-      DayStatus.partial => Colors.orange,
-      DayStatus.missed => Colors.red.shade300,
-      _ => Colors.grey.withValues(alpha: 0.25),
-    };
     final isToday = dateOnly(DateTime.now()) == day;
-    final mins = store.sessions
-            .where((r) => r.day == dayKey(day))
-            .fold<int>(0, (a, r) => a + r.durationSec) ~/
-        60;
+    final mins = planner.secondsOnDay(dayKey(day)) ~/ 60;
     return Tooltip(
-      message: '${day.day}. ${day.month}. · $mins min · ${switch (st) {
-        DayStatus.done => 'splněno',
-        DayStatus.partial => 'částečně',
-        DayStatus.missed => 'vynecháno',
-        _ => '',
-      }}',
+      message: '${day.day}. ${day.month}. · $mins min · ${st.label}',
       child: Container(
         width: 18,
         height: 18,
         margin: const EdgeInsets.all(2),
         decoration: BoxDecoration(
-          color: color,
+          color: st.color,
           borderRadius: BorderRadius.circular(4),
           border: isToday
               ? Border.all(color: Theme.of(context).colorScheme.primary, width: 2)
@@ -191,6 +182,9 @@ class _Calendar extends StatelessWidget {
 }
 
 class _MinutesChart extends StatelessWidget {
+  final Planner planner;
+  const _MinutesChart({required this.planner});
+
   @override
   Widget build(BuildContext context) {
     final today = dateOnly(DateTime.now());
@@ -199,10 +193,7 @@ class _MinutesChart extends StatelessWidget {
       for (final d in days)
         d: {
           for (final s in store.subjects)
-            s: store.sessions
-                    .where((r) => r.subjectId == s.id && r.day == dayKey(d))
-                    .fold<int>(0, (a, r) => a + r.durationSec) /
-                60.0
+            s: planner.secondsOn(s.id, dayKey(d)) / 60.0
         }
     };
     final maxMin = [
@@ -239,7 +230,8 @@ class _MinutesChart extends StatelessWidget {
 
 class _SubjectStats extends StatelessWidget {
   final Subject subject;
-  const _SubjectStats({required this.subject});
+  final Planner planner;
+  const _SubjectStats({required this.subject, required this.planner});
 
   @override
   Widget build(BuildContext context) {
@@ -247,27 +239,24 @@ class _SubjectStats extends StatelessWidget {
     final rs = store.sessions.where((r) => r.subjectId == s.id).toList();
     final mins = rs.fold<int>(0, (a, r) => a + r.durationSec) / 60;
     final last = rs.reversed.where((r) => r.answers.isNotEmpty).take(5).toList();
-    final lastAvg = last.isEmpty
-        ? null
-        : last.fold<double>(0, (a, r) => a + r.scorePercent) / last.length;
+    final lastAvg = averageScore(last.expand((r) => r.answers));
     return Card(
       child: ExpansionTile(
-        leading: CircleAvatar(
-            backgroundColor: Color(s.colorValue),
-            child: Text(s.name[0], style: const TextStyle(color: Colors.white))),
+        leading: SubjectAvatar(s),
         title: Text(s.name),
         subtitle: Text('${mins.round()} min · ${rs.length} lekcí · '
-            '${lastAvg == null ? 'bez skóre' : 'posledních 5: ${lastAvg.round()} %'} · '
+            '${lastAvg == null ? 'bez skóre' : 'posledních 5 lekcí: ${(lastAvg * 100).round()} %'} · '
             'obtížnost ${s.difficulty.toStringAsFixed(1)}'),
         children: [
           if (s.topics.isEmpty)
             const ListTile(title: Text('Žádná témata')),
-          for (final t in Planner(store).prioritizedTopics(s).reversed)
+          for (final t in planner.prioritizedTopics(s).reversed)
             ListTile(
               dense: true,
               title: Text(t.name),
               subtitle: LinearProgressIndicator(
                 value: t.attempts == 0 ? 0 : t.mastery,
+                color: scoreColor(t.mastery),
                 minHeight: 5,
                 borderRadius: BorderRadius.circular(3),
               ),

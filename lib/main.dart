@@ -18,9 +18,9 @@ Future<void> main() async {
   await initializeDateFormatting('cs_CZ');
   store = await AppStore.load();
   runApp(const MaturitorApp());
-  // na pozadí: notifikace a synchronizace
-  Reminders.init().then((_) => Reminders.reschedule(store));
-  store.syncNow().then((_) => Reminders.reschedule(store));
+  // na pozadí: notifikace a synchronizace, pak jedno naplánování připomínek
+  Future.wait([Reminders.init(), store.syncNow()])
+      .then((_) => Reminders.reschedule(store));
 }
 
 class MaturitorApp extends StatelessWidget {

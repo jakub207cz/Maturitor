@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
+import 'notifications.dart';
 import 'sync.dart';
 
 const defaultSubjects = [
@@ -163,6 +164,7 @@ class AppStore extends ChangeNotifier {
   void addSession(SessionRecord r) {
     sessions.add(r);
     save();
+    Reminders.reschedule(this);
   }
 
   // ---------- Synchronizace ----------
@@ -180,6 +182,7 @@ class AppStore extends ChangeNotifier {
       await client.push(toJson());
       await saveDevice(); // mohl se obnovit token
       syncStatus = 'Synchronizováno ${_hm(DateTime.now())}';
+      Reminders.reschedule(this); // dnešek mohl být splněn na jiném zařízení
       return null;
     } catch (e) {
       syncStatus = 'Chyba synchronizace: $e';
@@ -214,15 +217,10 @@ class AppStore extends ChangeNotifier {
         _mergeSubjectInto(mine, o);
       }
     }
-    // zachovat pořadí: lokální, pak nové
-    final order = [
-      ...subjects.map((s) => s.id),
-      ...other.subjects.map((s) => s.id).where((id) => !subjects.any((s) => s.id == id)),
-    ];
-    subjects = [
-      for (final id in order)
-        if (!deletedSubjectIds.contains(id) && byId[id] != null) byId[id]!,
-    ];
+    // byId zachovává pořadí vložení: lokální předměty, pak nové ze vzdálené kopie
+    subjects = byId.values
+        .where((s) => !deletedSubjectIds.contains(s.id))
+        .toList();
 
     final sessIds = sessions.map((s) => s.id).toSet();
     for (final r in other.sessions) {

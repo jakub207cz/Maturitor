@@ -61,11 +61,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..anonKey = _anon.text.trim();
     final client = SyncClient(store.sync);
     final ok = await withProgress(context, 'Přihlašuji…', () async {
-      if (signUp) {
-        await client.signUp(_email.text.trim(), _password.text);
-      } else {
-        await client.signIn(_email.text.trim(), _password.text);
-      }
+      await client.authenticate(_email.text.trim(), _password.text,
+          signUp: signUp);
       return true;
     });
     await store.saveDevice();
@@ -79,7 +76,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _model.text = store.settings.model;
         });
       }
-      Reminders.reschedule(store);
     }
   }
 

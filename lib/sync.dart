@@ -84,7 +84,7 @@ class SyncClient {
         'Content-Type': 'application/json',
       };
 
-  Future<void> _applySession(http.Response r) async {
+  void _applySession(http.Response r) {
     final j = jsonDecode(r.body);
     if (r.statusCode >= 300) {
       throw SyncException(
@@ -101,24 +101,18 @@ class SyncClient {
         .add(Duration(seconds: (j['expires_in'] ?? 3600) - 60));
   }
 
-  Future<void> signIn(String email, String password) async {
+  /// Přihlášení ([signUp] = false) nebo vytvoření účtu ([signUp] = true).
+  Future<void> authenticate(String email, String password,
+      {bool signUp = false}) async {
     c.email = email;
     final r = await http.post(
-      Uri.parse('${c.baseUrl}/auth/v1/token?grant_type=password'),
+      Uri.parse(signUp
+          ? '${c.baseUrl}/auth/v1/signup'
+          : '${c.baseUrl}/auth/v1/token?grant_type=password'),
       headers: _baseHeaders,
       body: jsonEncode({'email': email, 'password': password}),
     );
-    await _applySession(r);
-  }
-
-  Future<void> signUp(String email, String password) async {
-    c.email = email;
-    final r = await http.post(
-      Uri.parse('${c.baseUrl}/auth/v1/signup'),
-      headers: _baseHeaders,
-      body: jsonEncode({'email': email, 'password': password}),
-    );
-    await _applySession(r);
+    _applySession(r);
   }
 
   Future<void> _ensureToken() async {
@@ -132,7 +126,7 @@ class SyncClient {
       headers: _baseHeaders,
       body: jsonEncode({'refresh_token': c.refreshToken}),
     );
-    await _applySession(r);
+    _applySession(r);
   }
 
   Map<String, String> get _authHeaders => {

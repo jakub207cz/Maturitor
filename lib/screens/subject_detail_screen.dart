@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common.dart';
@@ -134,23 +135,11 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
 
   Future<void> _offerTopics() async {
     if (!hasApiKey || !mounted) return;
-    final r = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Aktualizovat témata?'),
-        content: const Text(
-            'AI projde zdroje a vytvoří (nebo doplní) seznam maturitních témat k procvičování.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Později')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Ano')),
-        ],
-      ),
-    );
-    if (r == true) await _generateTopics();
+    if (await confirm(context, 'Aktualizovat témata?',
+        body: 'AI projde zdroje a vytvoří (nebo doplní) seznam maturitních témat k procvičování.',
+        cancel: 'Později')) {
+      await _generateTopics();
+    }
   }
 
   Future<void> _generateTopics() async {
@@ -161,16 +150,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
     final topics = await withProgress(
         context, 'Analyzuji zdroje a hledám témata…', () => gemini.extractTopics(s));
     if (topics == null) return;
-    // sloučit podle názvu – zachovat statistiky existujících témat
-    final byName = {for (final t in s.topics) t.name.toLowerCase().trim(): t};
-    for (final t in topics) {
-      final ex = byName[t.name.toLowerCase().trim()];
-      if (ex != null) {
-        if (t.summary.isNotEmpty) ex.summary = t.summary;
-      } else {
-        s.topics.add(t);
-      }
-    }
+    s.upsertTopics(topics);
     _changed();
     if (mounted) showInfo(context, 'Témat celkem: ${s.topics.length}');
   }
@@ -241,23 +221,9 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
         _changed();
       }
     } else if (v == 'delete') {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: Text('Smazat „${s.name}“?'),
-          content: const Text(
-              'Smažou se zdroje i témata. Historie učení zůstane.'),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Zrušit')),
-            FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Smazat')),
-          ],
-        ),
-      );
-      if (ok == true) {
+      if (await confirm(context, 'Smazat „${s.name}“?',
+          body: 'Smažou se zdroje i témata. Historie učení zůstane.',
+          ok: 'Smazat')) {
         store.deleteSubject(s);
         if (mounted) Navigator.pop(context);
       }
@@ -354,8 +320,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                   TextButton.icon(
                     onPressed: canStudy && hasApiKey
                         ? () async {
-                            s.placementDone = false;
-                            await startStudy(context, s);
+                            await startStudy(context, s, placement: true);
                             if (mounted) setState(() {});
                           }
                         : null,
@@ -402,21 +367,8 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                 trailing: IconButton(
                   icon: const Icon(Icons.delete_outline),
                   onPressed: () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (_) => AlertDialog(
-                        title: Text('Smazat zdroj „${src.title}“?'),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(context, false),
-                              child: const Text('Ne')),
-                          FilledButton(
-                              onPressed: () => Navigator.pop(context, true),
-                              child: const Text('Smazat')),
-                        ],
-                      ),
-                    );
-                    if (ok == true) {
+                    if (await confirm(context, 'Smazat zdroj „${src.title}“?',
+                        ok: 'Smazat', cancel: 'Ne')) {
                       s.removeSource(src);
                       _changed();
                     }
@@ -451,7 +403,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                   const SizedBox(height: 4),
                   LinearProgressIndicator(
                     value: t.attempts == 0 ? 0 : t.mastery,
-                    color: _masteryColor(t),
+                    color: scoreColor(t.mastery),
                     minHeight: 5,
                     borderRadius: BorderRadius.circular(3),
                   ),
@@ -500,14 +452,6 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
     );
   }
 
-  static String _fmtDay(DateTime d) {
-    const dny = ['po', 'út', 'st', 'čt', 'pá', 'so', 'ne'];
-    return '${dny[d.weekday - 1]} ${d.day}. ${d.month}.';
-  }
+  static String _fmtDay(DateTime d) => DateFormat('EE d. M.', 'cs_CZ').format(d);
 
-  static Color _masteryColor(Topic t) {
-    if (t.mastery >= 0.8) return Colors.green;
-    if (t.mastery >= 0.5) return Colors.orange;
-    return Colors.red;
-  }
 }

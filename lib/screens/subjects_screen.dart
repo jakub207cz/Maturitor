@@ -46,11 +46,7 @@ class SubjectsScreen extends StatelessWidget {
           for (final s in store.subjects)
             Card(
               child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: Color(s.colorValue),
-                  child: Text(s.name[0],
-                      style: const TextStyle(color: Colors.white)),
-                ),
+                leading: SubjectAvatar(s),
                 title: Text(s.name),
                 subtitle: Text(
                     '${s.sources.length} zdrojů · ${s.topics.length} témat · '
