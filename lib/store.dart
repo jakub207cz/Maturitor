@@ -9,12 +9,23 @@ import 'models.dart';
 import 'notifications.dart';
 import 'sync.dart';
 
+/// Výchozí předměty v pořadí zobrazení: (id, název, barva, formát CERMAT).
+/// Id zůstávají stabilní kvůli synchronizaci mezi verzemi.
 const defaultSubjects = [
-  ('Čeština', 0xFFC62828),
-  ('Angličtina', 0xFF1565C0),
-  ('IoT', 0xFF2E7D32),
-  ('ESO – Elektrotechnické součástky a obvody', 0xFFEF6C00),
+  ('default_0', 'Čeština', 0xFFC62828, 'CJL'),
+  ('default_4', 'Literatura', 0xFF6A1B9A, 'CJL'),
+  ('default_1', 'Angličtina', 0xFF1565C0, 'AJ'),
+  ('default_2', 'IoT', 0xFF2E7D32, null),
+  ('default_3', 'ESO – Elektrotechnické součástky a obvody', 0xFFEF6C00, null),
 ];
+
+Subject _defaultSubject((String, String, int, String?) d) => Subject(
+      id: d.$1,
+      name: d.$2,
+      colorValue: d.$3,
+      cermat: d.$4,
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
+    );
 
 const subjectPalette = [
   0xFFC62828, 0xFF1565C0, 0xFF2E7D32, 0xFFEF6C00, 0xFF6A1B9A,
@@ -28,6 +39,8 @@ class AppStore extends ChangeNotifier {
   List<SessionRecord> sessions = [];
   Set<String> deletedSubjectIds = {};
   DateTime createdAt = DateTime.now();
+  int dataVersion = 1;
+  static const _currentVersion = 2;
 
   /// Lokální nastavení zařízení (nesynchronizuje se).
   SyncConfig sync = SyncConfig();
@@ -54,16 +67,10 @@ class AppStore extends ChangeNotifier {
         debugPrint('Chyba načtení dat: $e');
       }
     } else {
-      s.subjects = [
-        for (final (i, d) in defaultSubjects.indexed)
-          Subject(
-            id: 'default_$i',
-            name: d.$1,
-            colorValue: d.$2,
-            updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
-          ),
-      ];
+      s.subjects = defaultSubjects.map(_defaultSubject).toList();
+      s.dataVersion = _currentVersion;
     }
+    s._migrate();
     if (await s._deviceFile.exists()) {
       try {
         s.sync = SyncConfig.fromJson(
@@ -74,7 +81,7 @@ class AppStore extends ChangeNotifier {
   }
 
   Map<String, dynamic> toJson() => {
-        'version': 1,
+        'version': dataVersion,
         'createdAt': createdAt.toIso8601String(),
         'settings': settings.toJson(),
         'subjects': subjects.map((s) => s.toJson()).toList(),
@@ -84,6 +91,7 @@ class AppStore extends ChangeNotifier {
 
   void _fromJson(Map<String, dynamic> j) {
     createdAt = DateTime.tryParse(j['createdAt'] ?? '') ?? DateTime.now();
+    dataVersion = j['version'] ?? 1;
     settings =
         AppSettings.fromJson(Map<String, dynamic>.from(j['settings'] ?? {}));
     subjects = ((j['subjects'] ?? []) as List)
@@ -94,6 +102,24 @@ class AppStore extends ChangeNotifier {
         .toList();
     deletedSubjectIds =
         ((j['deletedSubjectIds'] ?? []) as List).map((e) => '$e').toSet();
+  }
+
+  /// Úpravy dat ze starších verzí aplikace.
+  void _migrate() {
+    if (dataVersion < 2) {
+      // v2: předmět Literatura (za Češtinou) a testy CERMAT pro ČJ/AJ
+      if (!deletedSubjectIds.contains('default_4') &&
+          subjectById('default_4') == null &&
+          !subjects.any((s) => s.name.toLowerCase().startsWith('literatur'))) {
+        final cj = subjects.indexWhere((s) => s.id == 'default_0');
+        subjects.insert(cj + 1, _defaultSubject(defaultSubjects[1]));
+      }
+      for (final d in defaultSubjects) {
+        final s = subjectById(d.$1);
+        if (s != null && s.cermat == null) s.cermat = d.$4;
+      }
+      dataVersion = 2;
+    }
   }
 
   /// Uloží data (s krátkým zpožděním) a naplánuje synchronizaci.
@@ -205,6 +231,7 @@ class AppStore extends ChangeNotifier {
       settings = other.settings;
     }
     if (other.createdAt.isBefore(createdAt)) createdAt = other.createdAt;
+    other._migrate();
 
     deletedSubjectIds.addAll(other.deletedSubjectIds);
 
@@ -257,8 +284,17 @@ class AppStore extends ChangeNotifier {
       }
     }
 
+    final testsById = {for (final t in older.tests) t.id: t};
+    for (final t in newer.tests) {
+      final o = testsById[t.id];
+      // výsledky pokusů: delší seznam vyhrává (pokusy se jen přidávají)
+      if (o != null && o.results.length > t.results.length) t.results = o.results;
+      testsById[t.id] = t;
+    }
+
     if (remoteNewer) {
       local
+        ..cermat = remote.cermat
         ..name = remote.name
         ..colorValue = remote.colorValue
         ..difficulty = remote.difficulty
@@ -270,6 +306,8 @@ class AppStore extends ChangeNotifier {
       ..deletedIds = deleted
       ..sources = sources
       ..topics =
-          topicsById.values.where((t) => !deleted.contains(t.id)).toList();
+          topicsById.values.where((t) => !deleted.contains(t.id)).toList()
+      ..tests =
+          testsById.values.where((t) => !deleted.contains(t.id)).toList();
   }
 }

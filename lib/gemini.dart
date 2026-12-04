@@ -81,6 +81,36 @@ final _questionsSchema = _obj({
   }, ['type', 'topicId', 'level', 'question', 'answer', 'explanation'])),
 });
 
+final _examSchema = _obj({
+  'title': _str,
+  'timeLimitMin': {'type': 'INTEGER'},
+  'passages': _arr(_obj({'id': _str, 'text': _str})),
+  'items': _arr(_obj({
+    'number': _str,
+    'passageId': _str,
+    'type': {
+      'type': 'STRING',
+      'enum': ['mcq', 'open']
+    },
+    'question': _str,
+    'options': _arr(_str),
+    'correctIndex': {'type': 'INTEGER'},
+    'answer': _str,
+    'explanation': _str,
+    'points': {'type': 'NUMBER'},
+  }, ['number', 'type', 'question', 'answer', 'points'])),
+}, ['title', 'passages', 'items']);
+
+const _examFormat = {
+  'CJL': 'maturitní didaktický test z předmětu Český jazyk a literatura (CERMAT): '
+      'výchozí texty (umělecké i neumělecké, úryvky z literárních děl), úlohy na porozumění textu, '
+      'pravopis, tvarosloví, skladbu, slovní zásobu, stylistiku, literární teorii a literární historii; '
+      'úlohy uzavřené (A–D, ANO/NE, přiřazovací) i otevřené',
+  'AJ': 'maturitní didaktický test z anglického jazyka (CERMAT), úroveň B1: '
+      'čtení s porozuměním (Reading) a jazyková kompetence (Use of English – gramatika a slovní zásoba v kontextu); '
+      'zadání i texty anglicky; úlohy uzavřené (A–D, přiřazovací) i otevřené (doplnění slova)',
+};
+
 final _evalSchema = _obj({
   'score': {'type': 'NUMBER'},
   'verdict': {
@@ -103,6 +133,7 @@ class GeminiClient {
     Map<String, dynamic>? schema,
     bool webSearch = false,
     double temperature = 0.7,
+    int? maxOutputTokens,
   }) async {
     if (apiKey.trim().isEmpty) {
       throw GeminiException(
@@ -112,6 +143,7 @@ class GeminiClient {
       'contents': contents,
       'generationConfig': {
         'temperature': temperature,
+        'maxOutputTokens': ?maxOutputTokens,
         if (schema != null) ...{
           'responseMimeType': 'application/json',
           'responseSchema': schema,
@@ -177,12 +209,19 @@ class GeminiClient {
 
   /// Strukturovaná odpověď podle [schema] (Gemini responseSchema).
   Future<Map<String, dynamic>> _json(String prompt, Map<String, dynamic> schema,
-      {String? system, double temperature = 0.7}) async {
+      {String? system,
+      double temperature = 0.7,
+      List<(Uint8List, String)> files = const [],
+      int? maxOutputTokens}) async {
     final r = await _generate(
       contents: [
         {
           'role': 'user',
           'parts': [
+            for (final (bytes, mime) in files)
+              {
+                'inline_data': {'mime_type': mime, 'data': base64Encode(bytes)}
+              },
             {'text': prompt}
           ]
         }
@@ -190,6 +229,7 @@ class GeminiClient {
       system: system,
       schema: schema,
       temperature: temperature,
+      maxOutputTokens: maxOutputTokens,
     );
     return Map<String, dynamic>.from(jsonDecode(r.text));
   }
@@ -232,6 +272,64 @@ class GeminiClient {
       temperature: 0.1,
     );
     return r.text.trim();
+  }
+
+  static const _examRules =
+      'Výchozí texty dej do "passages" (celý text, doslovně) a v úlohách na ně odkazuj přes passageId. '
+      'Uzavřené úlohy jsou typ "mcq": u výběru A–D dej 4 možnosti; u ANO/NE rozepiš každé tvrzení jako samostatnou '
+      'mcq úlohu s možnostmi ["ANO","NE"] a číslem např. "5.1"; u přiřazovacích úloh rozepiš každou položku jako '
+      'samostatnou mcq úlohu se stejnými možnostmi. Otevřené úlohy jsou typ "open" a správné řešení dej do "answer". '
+      'U mcq dej do "answer" text správné možnosti. "points" = bodová hodnota úlohy (u rozepsaných úloh poměrná část).';
+
+  /// Převede oficiální test CERMAT (PDF test + volitelně klíč / komentovaná verze) na interaktivní test.
+  Future<ExamTest> importExam(String format, List<(Uint8List, String)> files) async {
+    final j = await _json(
+      'Přiložené soubory jsou ${_examFormat[format]} – zadání testu, případně klíč správných řešení '
+      'nebo komentovaná verze. Převeď VŠECHNY úlohy testu do JSON (v jazyce testu). $_examRules '
+      'Pokud soubory obsahují klíč nebo řešení, použij je přesně; jinak urči správnou odpověď sám a do '
+      '"explanation" napiš „Řešení určila AI“. Poslechové úlohy (vyžadují nahrávku) vynech. '
+      'Do "title" dej název testu (např. „CJL jaro 2025“) a do "timeLimitMin" časový limit uvedený v testu (bez poslechu).',
+      _examSchema,
+      files: files,
+      temperature: 0.1,
+      maxOutputTokens: 65536,
+    );
+    return _examFromJson(j, 'import');
+  }
+
+  /// Vygeneruje cvičný test ve formátu CERMAT (přednostně z vlastních zdrojů předmětu).
+  Future<ExamTest> generateExam(Subject s, String format, {int items = 15}) async {
+    final j = await _json(
+      'Vytvoř cvičný ${_examFormat[format]} s přibližně $items úlohami a 2–4 výchozími texty. '
+      'Napodob styl, obtížnost a typy úloh skutečných testů CERMAT. '
+      '${s.hasSources ? 'Výchozí texty a obsah úloh ber přednostně ze ZDROJŮ (můžeš použít jejich úryvky).' : 'Výchozí texty napiš sám.'} '
+      '$_examRules Ke každé úloze přidej krátké vysvětlení řešení do "explanation". '
+      'Do "title" dej krátký název a do "timeLimitMin" přiměřený čas (asi 3 minuty na úlohu).',
+      _examSchema,
+      system: s.hasSources ? _baseSystem(s) : null,
+      temperature: 0.9,
+      maxOutputTokens: 65536,
+    );
+    return _examFromJson(j, 'ai');
+  }
+
+  ExamTest _examFromJson(Map<String, dynamic> j, String origin) {
+    final t = ExamTest(
+      id: newId(),
+      title: '${j['title'] ?? 'Test CERMAT'}',
+      origin: origin,
+      timeLimitMin: num.tryParse('${j['timeLimitMin']}')?.toInt() ?? 0,
+      passages: [
+        for (final p in (j['passages'] as List? ?? []))
+          ExamPassage.fromJson(Map<String, dynamic>.from(p))
+      ],
+      items: [
+        for (final i in (j['items'] as List? ?? []))
+          ExamItem.fromJson(Map<String, dynamic>.from(i))
+      ].where((i) => i.question.trim().isNotEmpty).toList(),
+    );
+    if (t.items.isEmpty) throw GeminiException('AI v testu nenašla žádné úlohy.');
+    return t;
   }
 
   static String sourcesContext(Subject s, {int maxChars = 300000}) {

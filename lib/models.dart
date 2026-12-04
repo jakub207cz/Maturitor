@@ -121,6 +121,10 @@ class Subject {
   List<Source> sources;
   List<Topic> topics;
 
+  /// Formát maturitního testu CERMAT: 'CJL', 'AJ' nebo null (vypnuto).
+  String? cermat;
+  List<ExamTest> tests;
+
   Subject({
     required this.id,
     required this.name,
@@ -132,10 +136,18 @@ class Subject {
     Set<String>? deletedIds,
     List<Source>? sources,
     List<Topic>? topics,
+    this.cermat,
+    List<ExamTest>? tests,
   })  : updatedAt = updatedAt ?? DateTime.now(),
         deletedIds = deletedIds ?? {},
         sources = sources ?? [],
-        topics = topics ?? [];
+        topics = topics ?? [],
+        tests = tests ?? [];
+
+  void removeTest(ExamTest t) {
+    tests.remove(t);
+    deletedIds.add(t.id);
+  }
 
   void touch() => updatedAt = DateTime.now();
 
@@ -189,6 +201,8 @@ class Subject {
         'deletedIds': deletedIds.toList(),
         'sources': sources.map((s) => s.toJson()).toList(),
         'topics': topics.map((t) => t.toJson()).toList(),
+        'cermat': cermat,
+        'tests': tests.map((t) => t.toJson()).toList(),
       };
 
   factory Subject.fromJson(Map<String, dynamic> j) => Subject(
@@ -206,6 +220,10 @@ class Subject {
             .toList(),
         topics: ((j['topics'] ?? []) as List)
             .map((e) => Topic.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        cermat: j['cermat'],
+        tests: ((j['tests'] ?? []) as List)
+            .map((e) => ExamTest.fromJson(Map<String, dynamic>.from(e)))
             .toList(),
       );
 }
@@ -401,4 +419,138 @@ class Evaluation {
   String verdict;
   String feedback;
   Evaluation(this.score, this.verdict, this.feedback);
+}
+
+
+// ---------- Maturitní testy (CERMAT) ----------
+
+/// Výchozí text (ukázka), ke kterému se vztahuje několik úloh.
+class ExamPassage {
+  String id;
+  String text;
+  ExamPassage({required this.id, required this.text});
+
+  Map<String, dynamic> toJson() => {'id': id, 'text': text};
+  factory ExamPassage.fromJson(Map<String, dynamic> j) =>
+      ExamPassage(id: '${j['id']}', text: '${j['text'] ?? ''}');
+}
+
+/// Jedna úloha testu. Uzavřené úlohy (i ANO/NE a přiřazování) jsou typ 'mcq'.
+class ExamItem {
+  String number;
+  String? passageId;
+  String type; // mcq | open
+  String question;
+  List<String> options;
+  int correctIndex;
+  String answer; // správná odpověď / řešení (u open)
+  String explanation;
+  double points;
+
+  ExamItem({
+    required this.number,
+    this.passageId,
+    required this.type,
+    required this.question,
+    this.options = const [],
+    this.correctIndex = 0,
+    this.answer = '',
+    this.explanation = '',
+    this.points = 1,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'number': number,
+        'passageId': passageId,
+        'type': type,
+        'question': question,
+        'options': options,
+        'correctIndex': correctIndex,
+        'answer': answer,
+        'explanation': explanation,
+        'points': points,
+      };
+
+  factory ExamItem.fromJson(Map<String, dynamic> j) {
+    final opts = ((j['options'] ?? []) as List).map((e) => '$e').toList();
+    var type = j['type'] == 'mcq' && opts.length >= 2 ? 'mcq' : 'open';
+    var ci = num.tryParse('${j['correctIndex']}')?.toInt() ?? 0;
+    if (ci < 0 || ci >= opts.length) ci = 0;
+    final pid = '${j['passageId'] ?? ''}'.trim();
+    return ExamItem(
+      number: '${j['number'] ?? ''}',
+      passageId: pid.isEmpty ? null : pid,
+      type: type,
+      question: '${j['question'] ?? ''}',
+      options: opts,
+      correctIndex: ci,
+      answer: '${j['answer'] ?? ''}',
+      explanation: '${j['explanation'] ?? ''}',
+      points: (num.tryParse('${j['points']}') ?? 1).toDouble().clamp(0.5, 20),
+    );
+  }
+}
+
+class ExamTest {
+  String id;
+  String title;
+  String origin; // import | ai
+  DateTime createdAt;
+  int timeLimitMin;
+  List<ExamPassage> passages;
+  List<ExamItem> items;
+
+  /// Výsledky pokusů v procentech.
+  List<double> results;
+
+  ExamTest({
+    required this.id,
+    required this.title,
+    required this.origin,
+    DateTime? createdAt,
+    this.timeLimitMin = 0,
+    List<ExamPassage>? passages,
+    List<ExamItem>? items,
+    List<double>? results,
+  })  : createdAt = createdAt ?? DateTime.now(),
+        passages = passages ?? [],
+        items = items ?? [],
+        results = results ?? [];
+
+  double get maxPoints => items.fold(0, (a, i) => a + i.points);
+
+  ExamPassage? passageById(String? id) {
+    for (final p in passages) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'origin': origin,
+        'createdAt': createdAt.toIso8601String(),
+        'timeLimitMin': timeLimitMin,
+        'passages': passages.map((p) => p.toJson()).toList(),
+        'items': items.map((i) => i.toJson()).toList(),
+        'results': results,
+      };
+
+  factory ExamTest.fromJson(Map<String, dynamic> j) => ExamTest(
+        id: j['id'],
+        title: j['title'] ?? 'Test',
+        origin: j['origin'] ?? 'import',
+        createdAt: DateTime.tryParse(j['createdAt'] ?? '') ?? DateTime.now(),
+        timeLimitMin: j['timeLimitMin'] ?? 0,
+        passages: ((j['passages'] ?? []) as List)
+            .map((e) => ExamPassage.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        items: ((j['items'] ?? []) as List)
+            .map((e) => ExamItem.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        results: ((j['results'] ?? []) as List)
+            .map((e) => (e as num).toDouble())
+            .toList(),
+      );
 }

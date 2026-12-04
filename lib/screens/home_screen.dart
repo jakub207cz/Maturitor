@@ -112,9 +112,10 @@ class HomeScreen extends StatelessWidget {
                 child: ListTile(
                   leading: SubjectAvatar(s),
                   title: Text(s.name),
-                  subtitle: Text(s.hasSources
-                      ? 'Zdroje jsou, chybí témata – vygeneruj je'
-                      : 'Přidej zdroje (PDF, fotky poznámek, text)'),
+                  subtitle: Text((s.hasSources
+                          ? 'Zdroje jsou, chybí témata – vygeneruj je'
+                          : 'Přidej zdroje (PDF, fotky poznámek, text)') +
+                      (s.cermat != null ? '\nTesty CERMAT můžeš procvičovat hned' : '')),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.push(
                       context,

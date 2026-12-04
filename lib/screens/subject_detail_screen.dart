@@ -8,6 +8,7 @@ import '../common.dart';
 import '../gemini.dart';
 import '../models.dart';
 import '../planner.dart';
+import 'cermat_screen.dart';
 import 'home_screen.dart';
 import 'tutor_screen.dart';
 
@@ -202,6 +203,13 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
   }
 
   Future<void> _menu(String v) async {
+    if (v == 'cermat') {
+      s.cermat = s.cermat != null
+          ? null
+          : (s.name.toLowerCase().contains('angl') ? 'AJ' : 'CJL');
+      _changed();
+      return;
+    }
     if (v == 'rename') {
       final c = TextEditingController(text: s.name);
       final name = await showDialog<String>(
@@ -245,6 +253,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
             onSelected: _menu,
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'rename', child: Text('Přejmenovat')),
+              PopupMenuItem(value: 'cermat', child: Text('Testy CERMAT zapnout / vypnout')),
               PopupMenuItem(value: 'delete', child: Text('Smazat předmět')),
             ],
           ),
@@ -274,6 +283,18 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
               icon: const Icon(Icons.chat_outlined),
               label: const Text('Zeptat se tutora'),
             ),
+            if (s.cermat != null)
+              FilledButton.tonalIcon(
+                onPressed: () async {
+                  await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => CermatScreen(subject: s)));
+                  if (mounted) setState(() {});
+                },
+                icon: const Icon(Icons.assignment_outlined),
+                label: Text('Testy CERMAT (${s.tests.length})'),
+              ),
           ]),
           if (!canStudy)
             Padding(
