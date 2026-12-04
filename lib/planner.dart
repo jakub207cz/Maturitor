@@ -12,14 +12,14 @@ class Planner {
 
   /// Předměty, které se dají učit (mají zdroje a témata).
   List<Subject> get activeSubjects =>
-      store.subjects.where((s) => s.hasSources && s.topics.isNotEmpty).toList();
+      store.subjects.where((s) => s.canStudy).toList();
 
   int get targetMinutes => _s.minutesPerSubject;
 
   int? get daysToExam {
     final e = _s.examDate;
     if (e == null) return null;
-    return dateOnly(e).difference(dateOnly(DateTime.now())).inDays;
+    return daysBetween(DateTime.now(), e);
   }
 
   /// Odstudované sekundy pro předmět v daný den.
@@ -52,7 +52,7 @@ class Planner {
       return d == today ? DayStatus.future : DayStatus.missed;
     }
     final subjIds = daySessions.map((r) => r.subjectId).toSet();
-    final subs = store.subjects.where((s) => subjIds.contains(s.id) || s.hasSources);
+    final subs = store.subjects.where((s) => subjIds.contains(s.id) || s.canStudy);
     final allDone = subs.isNotEmpty &&
         subs.every((s) => secondsOn(s.id, key) >= targetMinutes * 60);
     return allDone ? DayStatus.done : DayStatus.partial;
@@ -62,11 +62,11 @@ class Planner {
   int get streak {
     var d = dateOnly(DateTime.now());
     final days = store.sessions.map((r) => r.day).toSet();
-    if (!days.contains(dayKey(d))) d = d.subtract(const Duration(days: 1));
+    if (!days.contains(dayKey(d))) d = addDays(d, -1);
     var n = 0;
     while (days.contains(dayKey(d))) {
       n++;
-      d = d.subtract(const Duration(days: 1));
+      d = addDays(d, -1);
     }
     return n;
   }
@@ -77,7 +77,7 @@ class Planner {
     var best = 0, cur = 0;
     DateTime? prev;
     for (final d in days) {
-      cur = (prev != null && d.difference(prev).inDays == 1) ? cur + 1 : 1;
+      cur = (prev != null && daysBetween(prev, d) == 1) ? cur + 1 : 1;
       if (cur > best) best = cur;
       prev = d;
     }
@@ -87,7 +87,7 @@ class Planner {
   int get missedDaysLast30 {
     var n = 0;
     for (var i = 1; i <= 30; i++) {
-      final st = statusOf(DateTime.now().subtract(Duration(days: i)));
+      final st = statusOf(addDays(DateTime.now(), -i));
       if (st == DayStatus.missed) n++;
     }
     return n;

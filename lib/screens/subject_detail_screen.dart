@@ -88,6 +88,13 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
       allowedExtensions: ['pdf', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp'],
     );
     if (files.isEmpty || !mounted) return;
+    final needsAi = files.any((f) =>
+        !['txt', 'md'].contains((f.extension ?? '').toLowerCase().replaceAll('.', '')));
+    if (needsAi && !hasApiKey) {
+      showError(context,
+          'Pro import PDF a obrázků je potřeba Gemini API klíč (Nastavení).');
+      return;
+    }
     var added = 0;
     for (final f in files) {
       final ext = (f.extension ?? '').toLowerCase().replaceAll('.', '');
@@ -97,13 +104,6 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
       if (ext == 'txt' || ext == 'md') {
         text = utf8.decode(bytes, allowMalformed: true);
       } else {
-        if (!hasApiKey) {
-          if (mounted) {
-            showError(context,
-                'Pro import PDF a obrázků je potřeba Gemini API klíč (Nastavení).');
-          }
-          return;
-        }
         final mime = switch (ext) {
           'pdf' => 'application/pdf',
           'png' => 'image/png',
@@ -117,7 +117,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
           }
           continue;
         }
-        if (!mounted) return;
+        if (!mounted) break;
         text = await withProgress(context, 'Čtu ${f.name} pomocí AI…',
             () => gemini.extractText(bytes, mime));
       }
@@ -206,7 +206,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
       ),
     );
     if (r == 'delete' && t != null) {
-      s.topics.remove(t);
+      s.removeTopic(t);
     } else if (r == 'save' && name.text.trim().isNotEmpty) {
       if (t == null) {
         s.topics.add(Topic(
@@ -269,7 +269,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
     final planner = Planner(store);
     final tt = Theme.of(context).textTheme;
     final color = Color(s.colorValue);
-    final canStudy = s.hasSources && s.topics.isNotEmpty;
+    final canStudy = s.canStudy;
 
     return Scaffold(
       appBar: AppBar(
@@ -417,7 +417,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                       ),
                     );
                     if (ok == true) {
-                      s.sources.remove(src);
+                      s.removeSource(src);
                       _changed();
                     }
                   },
@@ -486,7 +486,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                             ? 'Dnes'
                             : i == 1
                                 ? 'Zítra'
-                                : _fmtDay(DateTime.now().add(Duration(days: i))))),
+                                : _fmtDay(addDays(DateTime.now(), i)))),
                     Expanded(
                         child: Text(planner
                             .topicsForDay(s, i)

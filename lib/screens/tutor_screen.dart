@@ -52,10 +52,12 @@ class _TutorScreenState extends State<TutorScreen> {
     _scrollDown();
     try {
       final r = await gemini.chat(widget.subject, _turns, web: _web);
+      if (!mounted) return;
       setState(() => _turns.add(ChatTurn(false, r.text,
           outsideSources: _web, links: r.links)));
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (!mounted) return;
+      showError(context, e);
       setState(() => _turns.removeLast());
     } finally {
       if (mounted) setState(() => _busy = false);

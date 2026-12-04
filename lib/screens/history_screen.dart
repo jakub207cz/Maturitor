@@ -131,9 +131,7 @@ class _Calendar extends StatelessWidget {
   Widget build(BuildContext context) {
     final today = dateOnly(DateTime.now());
     // začít pondělím před 11 týdny
-    final start = today
-        .subtract(Duration(days: today.weekday - 1))
-        .subtract(const Duration(days: 7 * 11));
+    final start = addDays(today, -(today.weekday - 1) - 7 * 11);
     const dny = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -149,7 +147,7 @@ class _Calendar extends StatelessWidget {
           for (var w = 0; w < 12; w++)
             Column(children: [
               for (var d = 0; d < 7; d++)
-                _cell(context, start.add(Duration(days: w * 7 + d))),
+                _cell(context, addDays(start, w * 7 + d)),
             ]),
         ],
       ),
@@ -196,7 +194,7 @@ class _MinutesChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final today = dateOnly(DateTime.now());
-    final days = [for (var i = 13; i >= 0; i--) today.subtract(Duration(days: i))];
+    final days = [for (var i = 13; i >= 0; i--) addDays(today, -i)];
     final perDay = {
       for (final d in days)
         d: {

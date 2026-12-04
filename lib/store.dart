@@ -37,6 +37,7 @@ class AppStore extends ChangeNotifier {
   late File _deviceFile;
   Timer? _saveTimer;
   Timer? _syncTimer;
+  Future<void> _writeChain = Future.value();
 
   static Future<AppStore> load() async {
     final s = AppStore();
@@ -105,10 +106,19 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  Future<void> _writeNow() async {
-    final tmp = File('${_file.path}.tmp');
-    await tmp.writeAsString(jsonEncode(toJson()));
-    await tmp.rename(_file.path);
+  /// Zápisy jdou za sebou (nikdy dva současně do stejného dočasného souboru).
+  Future<void> _writeNow() {
+    final data = jsonEncode(toJson());
+    _writeChain = _writeChain.then((_) async {
+      try {
+        final tmp = File('${_file.path}.tmp');
+        await tmp.writeAsString(data);
+        await tmp.rename(_file.path);
+      } catch (e) {
+        debugPrint('Chyba ukládání: $e');
+      }
+    });
+    return _writeChain;
   }
 
   Future<void> saveDevice() async {
@@ -201,7 +211,7 @@ class AppStore extends ChangeNotifier {
       if (mine == null) {
         byId[o.id] = o;
       } else {
-        byId[o.id] = _mergeSubject(mine, o);
+        _mergeSubjectInto(mine, o);
       }
     }
     // zachovat pořadí: lokální, pak nové
@@ -222,16 +232,20 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Subject _mergeSubject(Subject a, Subject b) {
-    final newer = b.updatedAt.isAfter(a.updatedAt) ? b : a;
-    final older = identical(newer, a) ? b : a;
-    // zdroje: novější seznam + zdroje ze staršího, které novější nezná
-    // (smazání zdroje se tak může vrátit – raději nic neztratit)
+  /// Sloučí vzdálený předmět [remote] do lokální instance [local]
+  /// (instance zůstává stejná, protože ji mohou držet otevřené obrazovky).
+  void _mergeSubjectInto(Subject local, Subject remote) {
+    final remoteNewer = remote.updatedAt.isAfter(local.updatedAt);
+    final deleted = {...local.deletedIds, ...remote.deletedIds};
+    final newer = remoteNewer ? remote : local;
+    final older = remoteNewer ? local : remote;
+
     final srcIds = newer.sources.map((s) => s.id).toSet();
     final sources = [
       ...newer.sources,
       ...older.sources.where((s) => !srcIds.contains(s.id)),
-    ];
+    ].where((s) => !deleted.contains(s.id)).toList();
+
     final topicsById = {for (final t in newer.topics) t.id: t};
     for (final t in older.topics) {
       final n = topicsById[t.id];
@@ -244,8 +258,20 @@ class AppStore extends ChangeNotifier {
         n.lastStudied = t.lastStudied;
       }
     }
-    newer.sources = sources;
-    newer.topics = topicsById.values.toList();
-    return newer;
+
+    if (remoteNewer) {
+      local
+        ..name = remote.name
+        ..colorValue = remote.colorValue
+        ..difficulty = remote.difficulty
+        ..placementDone = remote.placementDone
+        ..difficultyLocked = remote.difficultyLocked
+        ..updatedAt = remote.updatedAt;
+    }
+    local
+      ..deletedIds = deleted
+      ..sources = sources
+      ..topics =
+          topicsById.values.where((t) => !deleted.contains(t.id)).toList();
   }
 }

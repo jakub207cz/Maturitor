@@ -12,6 +12,14 @@ String dayKey(DateTime d) =>
 
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
+/// Posun o celé kalendářní dny (bezpečné vůči změně letního času).
+DateTime addDays(DateTime d, int n) => DateTime(d.year, d.month, d.day + n);
+
+/// Počet kalendářních dní mezi daty (b - a), nezávisle na letním čase.
+int daysBetween(DateTime a, DateTime b) => DateTime.utc(b.year, b.month, b.day)
+    .difference(DateTime.utc(a.year, a.month, a.day))
+    .inDays;
+
 class Source {
   String id;
   String title;
@@ -107,6 +115,9 @@ class Subject {
   bool placementDone;
   bool difficultyLocked;
   DateTime updatedAt;
+
+  /// Id smazaných zdrojů a témat (aby se po synchronizaci nevracely).
+  Set<String> deletedIds;
   List<Source> sources;
   List<Topic> topics;
 
@@ -118,13 +129,27 @@ class Subject {
     this.placementDone = false,
     this.difficultyLocked = false,
     DateTime? updatedAt,
+    Set<String>? deletedIds,
     List<Source>? sources,
     List<Topic>? topics,
   })  : updatedAt = updatedAt ?? DateTime.now(),
+        deletedIds = deletedIds ?? {},
         sources = sources ?? [],
         topics = topics ?? [];
 
   void touch() => updatedAt = DateTime.now();
+
+  bool get canStudy => hasSources && topics.isNotEmpty;
+
+  void removeSource(Source src) {
+    sources.remove(src);
+    deletedIds.add(src.id);
+  }
+
+  void removeTopic(Topic t) {
+    topics.remove(t);
+    deletedIds.add(t.id);
+  }
 
   bool get hasSources => sources.any((s) => s.text.trim().isNotEmpty);
 
@@ -145,6 +170,7 @@ class Subject {
         'placementDone': placementDone,
         'difficultyLocked': difficultyLocked,
         'updatedAt': updatedAt.toIso8601String(),
+        'deletedIds': deletedIds.toList(),
         'sources': sources.map((s) => s.toJson()).toList(),
         'topics': topics.map((t) => t.toJson()).toList(),
       };
@@ -158,6 +184,7 @@ class Subject {
         difficultyLocked: j['difficultyLocked'] ?? false,
         updatedAt: DateTime.tryParse(j['updatedAt'] ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),
+        deletedIds: ((j['deletedIds'] ?? []) as List).map((e) => '$e').toSet(),
         sources: ((j['sources'] ?? []) as List)
             .map((e) => Source.fromJson(Map<String, dynamic>.from(e)))
             .toList(),

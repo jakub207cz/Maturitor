@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../common.dart';
 import '../gemini.dart';
+import '../models.dart';
 import '../notifications.dart';
 import '../sync.dart';
 
@@ -105,8 +106,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               final now = DateTime.now();
               final d = await showDatePicker(
                 context: context,
-                initialDate: st.examDate ?? DateTime(now.month > 5 ? now.year + 1 : now.year, 5, 15),
-                firstDate: now,
+                initialDate: (st.examDate == null || st.examDate!.isBefore(now))
+                    ? (DateTime(now.year, 5, 15).isAfter(now)
+                        ? DateTime(now.year, 5, 15)
+                        : DateTime(now.year + 1, 5, 15))
+                    : st.examDate!,
+                firstDate: dateOnly(now),
                 lastDate: DateTime(now.year + 3),
               );
               if (d != null) {

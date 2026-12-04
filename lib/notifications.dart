@@ -71,7 +71,7 @@ class Reminders {
       final dte = planner.daysToExam;
       for (var i = 0; i < 14; i++) {
         if (dte != null && i > dte) break;
-        final day = now.add(Duration(days: i));
+        final day = DateTime(now.year, now.month, now.day + i);
         final main = tz.TZDateTime(
             tz.local, day.year, day.month, day.day, s.reminderHour, s.reminderMinute);
         final todayDone = i == 0 && planner.todayDone;

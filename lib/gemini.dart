@@ -202,6 +202,7 @@ class GeminiClient {
       if (b.length > maxChars) break;
       b.writeln('### ZDROJ: ${src.title}');
       final remaining = maxChars - b.length;
+      if (remaining <= 0) break;
       b.writeln(src.text.length > remaining
           ? src.text.substring(0, remaining)
           : src.text);
@@ -284,7 +285,7 @@ class GeminiClient {
       system: _baseSystem(s),
       temperature: 0.2,
     );
-    final score = ((j['score'] ?? 0) as num).toDouble().clamp(0.0, 1.0);
+    final score = (num.tryParse('${j['score']}') ?? 0).toDouble().clamp(0.0, 1.0);
     return Evaluation(score, '${j['verdict'] ?? ''}', '${j['feedback'] ?? ''}');
   }
 
