@@ -2,8 +2,13 @@
 
 Aplikace pro **Android a Windows** (Flutter). Učí jen z tvých zdrojů (PDF, fotky poznámek, text), tvoří otázky přes Google Gemini, hlídá denní plán do data maturity a obtížnost se přizpůsobuje tvým výsledkům.
 
+## Pro koho je
+Aplikace vznikla pro studenty **4. ročníku oboru IoT na VOŠ a SPŠE Plzeň**. Předdefinované předměty a témata (Čeština, Angličtina, IoT, ESO) jsou přizpůsobené přímo maturitě na této škole, jinde nemusí odpovídat.
+
+Použít ji ale může **kdokoliv**: v aplikaci si přidáš vlastní předmět, nahraješ k němu svoje zdroje a AI z nich vytvoří témata a otázky.
+
 ## Co umí
-- **Předměty**: Čeština, Angličtina, IoT, ESO a další, které si přidáš.
+- **Předměty**: Čeština, Angličtina, IoT, ESO (pro VOŠ a SPŠE Plzeň) a libovolné další, které si přidáš sám.
 - **Zdroje**: import PDF a obrázků, které AI přepíše na text, `.txt` a `.md` soubory, nebo vložený text. AI ze zdrojů vytáhne maturitní témata.
 - **Vstupní test**: 8 otázek od lehkých po těžké určí počáteční obtížnost 1–10. Ručně jde upravit v detailu předmětu. Pak se mění automaticky (cílem je zhruba 70% úspěšnost). Lze ji i zamknout.
 - **Procvičování**: otázky s výběrem, otevřené otázky s hodnocením a zpětnou vazbou od AI, a kartičky. U každé otázky je citace ze zdroje.
