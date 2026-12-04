@@ -15,6 +15,9 @@ void main() {
         expect(u.path, endsWith('.pdf'));
       }
     }
+    final aj = list.where((t) => t.format == 'AJ');
+    expect(aj.every((t) => t.audioUrl?.path.endsWith('.zip') ?? false), isTrue);
+    expect(list.where((t) => t.format == 'CJL').every((t) => t.audioUrl == null), isTrue);
     expect(list.first.testUrl.toString(),
         'https://maturita.cermat.gov.cz/files/files/CJL_2026p_TS.pdf');
   });

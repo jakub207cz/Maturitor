@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../cermat_catalog.dart';
 import '../common.dart';
+import '../exam_audio.dart';
 import '../models.dart';
 import 'exam_screen.dart';
 
@@ -46,18 +47,46 @@ class _CermatScreenState extends State<CermatScreen> {
     if (mounted) setState(() {});
   }
 
+  /// Test z katalogu importovaný dřív bez poslechu, i když nahrávka existuje.
+  bool _missingAudio(CatalogTest c, ExamTest t) => c.audioUrl != null && t.audioUrl == null;
+
   Future<void> _importCatalog(CatalogTest c) async {
     final existing = _imported(c);
-    if (existing != null) return _openTest(existing);
-    if (_needKey()) return;
+    if (existing != null) {
+      if (!_missingAudio(c, existing)) return _openTest(existing);
+      if (!await confirm(context, 'Importovat znovu s poslechem?',
+          body: 'Tento test máš bez poslechové části. Nový import ho nahradí '
+              '(předchozí výsledky zůstanou v historii).',
+          ok: 'Importovat')) {
+        return _openTest(existing);
+      }
+    }
+    if (_needKey() || !mounted) return;
+    final audio = c.audioUrl;
     final t = await withProgress(
         context,
-        'Stahuji ${c.title} z cermat.gov.cz a AI ho převádí na úlohy… (1–3 minuty)',
-        () async => gemini.importExam(format, await CermatCatalog.download(c)));
+        audio == null
+            ? 'Stahuji ${c.title} z cermat.gov.cz a AI ho převádí na úlohy… (1–3 minuty)'
+            : 'Stahuji ${c.title} včetně nahrávky poslechu (20–70 MB) a AI ho převádí na úlohy… (2–4 minuty)',
+        () async {
+      final zip = audio == null ? null : ExamAudio.fetchZip(audio.toString())
+        ?..ignore(); // chyba se ozve až při await níže
+      final t = await gemini.importExam(format, await CermatCatalog.download(c),
+          withListening: audio != null);
+      t
+        ..title = c.title
+        ..catalogId = c.id;
+      if (zip != null) {
+        t.audioUrl = audio.toString();
+        await ExamAudio.saveZip(t, await zip);
+      }
+      return t;
+    });
     if (t == null) return;
-    t
-      ..title = c.title
-      ..catalogId = c.id;
+    if (existing != null) {
+      s.removeTest(existing);
+      ExamAudio.delete(existing);
+    }
     _added(t);
   }
 
@@ -154,7 +183,8 @@ class _CermatScreenState extends State<CermatScreen> {
           if (format == 'AJ')
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('Poslechová část se při importu vynechá (potřebuje nahrávku).',
+              child: Text('Testy z minulých let mají i poslech s oficiální nahrávkou CERMAT. '
+                  'U vlastního PDF nebo odkazu se poslech vynechá (chybí nahrávka).',
                   style: tt.bodySmall),
             ),
           const SizedBox(height: 12),
@@ -199,6 +229,7 @@ class _CermatScreenState extends State<CermatScreen> {
                     if (v == 'delete' &&
                         await confirm(context, 'Smazat test „${t.title}“?', ok: 'Smazat')) {
                       s.removeTest(t);
+                      ExamAudio.delete(t);
                       store.updateSubject(s);
                       setState(() {});
                     }
@@ -240,7 +271,9 @@ class _CermatScreenState extends State<CermatScreen> {
                           color: done == null ? null : Colors.green),
                       title: Text(c.title),
                       subtitle: done == null
-                          ? null
+                          ? (c.audioUrl == null ? null : const Text('včetně poslechu'))
+                          : _missingAudio(c, done)
+                          ? const Text('Bez poslechu – klepni pro nový import s nahrávkou')
                           : Text(done.results.isEmpty
                               ? 'Importováno, zatím bez pokusu'
                               : 'Nejlepší výsledek ${done.results.reduce((a, b) => a > b ? a : b).round()} %'),

@@ -11,7 +11,11 @@ class CatalogTest {
   final Uri testUrl;
   final Uri keyUrl;
 
-  const CatalogTest(this.id, this.format, this.title, this.testUrl, this.keyUrl);
+  /// ZIP s nahrávkami poslechu (jen AJ).
+  final Uri? audioUrl;
+
+  const CatalogTest(this.id, this.format, this.title, this.testUrl, this.keyUrl,
+      [this.audioUrl]);
 }
 
 /// Seznam testů z minulých let. Přibalený v aplikaci (assets/cermat_catalog.json)
@@ -39,7 +43,7 @@ class CermatCatalog {
     return [
       for (final t in j['tests'] as List)
         CatalogTest(t['id'], t['format'], t['title'], base.resolve(t['test']),
-            base.resolve(t['key'])),
+            base.resolve(t['key']), t['audio'] == null ? null : base.resolve(t['audio'])),
     ];
   }
 

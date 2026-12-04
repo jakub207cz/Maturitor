@@ -447,6 +447,9 @@ class ExamItem {
   String explanation;
   double points;
 
+  /// Poslechová úloha (odpovídá se během přehrávání nahrávky).
+  bool listening;
+
   ExamItem({
     required this.number,
     this.passageId,
@@ -457,6 +460,7 @@ class ExamItem {
     this.answer = '',
     this.explanation = '',
     this.points = 1,
+    this.listening = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -469,6 +473,7 @@ class ExamItem {
         'answer': answer,
         'explanation': explanation,
         'points': points,
+        if (listening) 'listening': true,
       };
 
   factory ExamItem.fromJson(Map<String, dynamic> j) {
@@ -487,6 +492,7 @@ class ExamItem {
       answer: '${j['answer'] ?? ''}',
       explanation: '${j['explanation'] ?? ''}',
       points: (num.tryParse('${j['points']}') ?? 1).toDouble().clamp(0.5, 20),
+      listening: j['listening'] == true,
     );
   }
 }
@@ -497,6 +503,9 @@ class ExamTest {
   String origin; // import | ai
   /// Id testu z katalogu CERMAT (cermat_catalog.json), pokud byl importován z něj.
   String? catalogId;
+
+  /// Odkaz na ZIP s nahrávkou poslechu (CERMAT), pokud test poslech má.
+  String? audioUrl;
   DateTime createdAt;
   int timeLimitMin;
   List<ExamPassage> passages;
@@ -510,6 +519,7 @@ class ExamTest {
     required this.title,
     required this.origin,
     this.catalogId,
+    this.audioUrl,
     DateTime? createdAt,
     this.timeLimitMin = 0,
     List<ExamPassage>? passages,
@@ -521,6 +531,9 @@ class ExamTest {
         results = results ?? [];
 
   double get maxPoints => items.fold(0, (a, i) => a + i.points);
+
+  /// Má poslechovou část i s nahrávkou.
+  bool get hasListening => audioUrl != null && items.any((i) => i.listening);
 
   ExamPassage? passageById(String? id) {
     for (final p in passages) {
@@ -534,6 +547,7 @@ class ExamTest {
         'title': title,
         'origin': origin,
         'catalogId': ?catalogId,
+        'audioUrl': ?audioUrl,
         'createdAt': createdAt.toIso8601String(),
         'timeLimitMin': timeLimitMin,
         'passages': passages.map((p) => p.toJson()).toList(),
@@ -546,6 +560,7 @@ class ExamTest {
         title: j['title'] ?? 'Test',
         origin: j['origin'] ?? 'import',
         catalogId: j['catalogId'],
+        audioUrl: j['audioUrl'],
         createdAt: DateTime.tryParse(j['createdAt'] ?? '') ?? DateTime.now(),
         timeLimitMin: j['timeLimitMin'] ?? 0,
         passages: ((j['passages'] ?? []) as List)

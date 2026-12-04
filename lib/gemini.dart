@@ -98,6 +98,7 @@ final _examSchema = _obj({
     'answer': _str,
     'explanation': _str,
     'points': {'type': 'NUMBER'},
+    'listening': {'type': 'BOOLEAN'},
   }, ['number', 'type', 'question', 'answer', 'points'])),
 }, ['title', 'passages', 'items']);
 
@@ -283,13 +284,20 @@ class GeminiClient {
       'U mcq dej do "answer" text správné možnosti. "points" = bodová hodnota úlohy (u rozepsaných úloh poměrná část).';
 
   /// Převede oficiální test CERMAT (PDF test + volitelně klíč / komentovaná verze) na interaktivní test.
-  Future<ExamTest> importExam(String format, List<(Uint8List, String)> files) async {
+  Future<ExamTest> importExam(String format, List<(Uint8List, String)> files,
+      {bool withListening = false}) async {
+    final listening = withListening
+        ? 'Poslechové úlohy NEVYNECHÁVEJ: převeď je také, v pořadí jako v testu, a nastav jim "listening": true '
+            '(všem ostatním úlohám false). Zadání a instrukce každé poslechové části dej do passages '
+            '(text nahrávky v testu není, ten uslyší). Pokud jsou možnosti obrázky, popiš každý obrázek '
+            'krátce a výstižně slovy jako text možnosti. Do "timeLimitMin" dej časový limit části bez poslechu.'
+        : 'Poslechové úlohy (vyžadují nahrávku) vynech. Do "timeLimitMin" dej časový limit uvedený v testu (bez poslechu).';
     final j = await _json(
       'Přiložené soubory jsou ${_examFormat[format]} – zadání testu, případně klíč správných řešení '
       'nebo komentovaná verze. Převeď VŠECHNY úlohy testu do JSON (v jazyce testu). $_examRules '
       'Pokud soubory obsahují klíč nebo řešení, použij je přesně; jinak urči správnou odpověď sám a do '
-      '"explanation" napiš „Řešení určila AI“. Poslechové úlohy (vyžadují nahrávku) vynech. '
-      'Do "title" dej název testu (např. „CJL jaro 2025“) a do "timeLimitMin" časový limit uvedený v testu (bez poslechu).',
+      '"explanation" napiš „Řešení určila AI“. $listening '
+      'Do "title" dej název testu (např. „CJL jaro 2025“).',
       _examSchema,
       files: files,
       temperature: 0.1,

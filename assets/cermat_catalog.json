@@ -176,168 +176,192 @@
    "format": "AJ",
    "title": "AJ 2026 podzim",
    "test": "AJ_2026p_TS.pdf",
-   "key": "AJ_2026p_KSR.pdf"
+   "key": "AJ_2026p_KSR.pdf",
+   "audio": "AJ_2026p_poslech.zip"
   },
   {
    "id": "aj-2026-jaro",
    "format": "AJ",
    "title": "AJ 2026 jaro",
    "test": "AJ_2026j_TS.pdf",
-   "key": "AJ_2026j_KSR.pdf"
+   "key": "AJ_2026j_KSR.pdf",
+   "audio": "AJ_2026j_poslech.zip"
   },
   {
    "id": "aj-2025-podzim",
    "format": "AJ",
    "title": "AJ 2025 podzim",
    "test": "AJ_2025p_TS.pdf",
-   "key": "AJ_Kl%C3%AD%C4%8D_spr%C3%A1vn%C3%BDch_%C5%99e%C5%A1en%C3%AD.pdf"
+   "key": "AJ_Kl%C3%AD%C4%8D_spr%C3%A1vn%C3%BDch_%C5%99e%C5%A1en%C3%AD.pdf",
+   "audio": "CD_poslech_AJ_2025_podzim_int.zip"
   },
   {
    "id": "aj-2025-jaro",
    "format": "AJ",
    "title": "AJ 2025 jaro",
    "test": "AJ_2025j_TS_web.pdf",
-   "key": "AJ_2025j_KS%C5%98_web.pdf"
+   "key": "AJ_2025j_KS%C5%98_web.pdf",
+   "audio": "AJ_2025j_POSLECH.zip"
   },
   {
    "id": "aj-2024-podzim",
    "format": "AJ",
    "title": "AJ 2024 podzim",
    "test": "AJ_MZ2024P_TS.pdf",
-   "key": "AJ_MZ2024P_KS%C5%98_web.pdf"
+   "key": "AJ_MZ2024P_KS%C5%98_web.pdf",
+   "audio": "AJ_MZ2024P_poslech.zip"
   },
   {
    "id": "aj-2024-jaro",
    "format": "AJ",
    "title": "AJ 2024 jaro",
    "test": "AJ_MZ2024J_TS_nov%C3%BD.pdf",
-   "key": "AJMZD24C0K01_web.pdf"
+   "key": "AJMZD24C0K01_web.pdf",
+   "audio": "AJ_MZ2024_poslech_intaktn%C3%AD.zip"
   },
   {
    "id": "aj-2023-podzim",
    "format": "AJ",
    "title": "AJ 2023 podzim",
    "test": "MZ23P_AJ_DT.pdf",
-   "key": "AJMZD23C0K04_Web.pdf"
+   "key": "AJMZD23C0K04_Web.pdf",
+   "audio": "CD_poslech_AJ_2023_podzim_int.zip"
   },
   {
    "id": "aj-2023-jaro",
    "format": "AJ",
    "title": "AJ 2023 jaro",
    "test": "AJ_jaro_2023_sada_A_DT.pdf",
-   "key": "AJ_jaro_2023_sada_A_klic_na_web.pdf"
+   "key": "AJ_jaro_2023_sada_A_klic_na_web.pdf",
+   "audio": "CD_poslech_AJ_2023_jaro_int.zip"
   },
   {
    "id": "aj-2022-podzim",
    "format": "AJ",
    "title": "AJ 2022 podzim",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2022P/AJ_2022P_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2022P/AJ_2022P_KLIC.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2022P/AJ_2022P_KLIC.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2022P/AJ_2022P_POSLECH.zip"
   },
   {
    "id": "aj-2022-jaro",
    "format": "AJ",
    "title": "AJ 2022 jaro",
    "test": "anglicky-jazyk/intaktni-zaci/2022/AJ_2022_DT_JARO.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/2022/AJ_2022J_KLIC.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/2022/AJ_2022J_KLIC.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/2022/AJ_2022_CD_POSLECH_JARO.zip"
   },
   {
    "id": "aj-2021-podzim",
    "format": "AJ",
    "title": "AJ 2021 podzim",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2021P/MZ2021P_AJ_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2021P/MZ2021P_AJ_KLIC.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2021P/MZ2021P_AJ_KLIC.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2021P/MZ2021P_AJ_poslech.zip"
   },
   {
    "id": "aj-2021-jaro-mimoradny",
    "format": "AJ",
    "title": "AJ 2021 jaro (mimořádný)",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2021M/MZ2021M_AJ_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2021M/MZ2021M_AJ_KLIC.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2021M/MZ2021M_AJ_KLIC.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2021M/MZ2021M_AJ_POSLECH.zip"
   },
   {
    "id": "aj-2021-jaro",
    "format": "AJ",
    "title": "AJ 2021 jaro",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2021/MZ2021_AJ_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2021/MZ2021_AJ_KLIC.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2021/MZ2021_AJ_KLIC.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2021/MZ2021_AJ_CD_poslech.zip"
   },
   {
    "id": "aj-2020-podzim",
    "format": "AJ",
    "title": "AJ 2020 podzim",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2020P/MZ2020P_AJ-DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2020P/MZ2020P_AJ-DT_klic.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2020P/MZ2020P_AJ-DT_klic.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2020P/MZ2020P_AJ-DT_poslech.zip"
   },
   {
    "id": "aj-2020-jaro",
    "format": "AJ",
    "title": "AJ 2020 jaro",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2020/AJ_jaro_2020_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2020/AJ_jaro_2020_klic.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2020/AJ_jaro_2020_klic.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2020/CD_poslech_AJ_jaro_2020.zip"
   },
   {
    "id": "aj-2019-podzim",
    "format": "AJ",
    "title": "AJ 2019 podzim",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2019P/AJ_podzim_2019_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2019P/AJ_2019P_klic.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2019P/AJ_2019P_klic.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2019P/AJ_MZ19P_POSLECH.zip"
   },
   {
    "id": "aj-2019-jaro",
    "format": "AJ",
    "title": "AJ 2019 jaro",
    "test": "testy-zadani-klice/AJ_jaro_2019_DT.pdf",
-   "key": "testy-zadani-klice/AJ_jaro_2019_DT_klic.pdf"
+   "key": "testy-zadani-klice/AJ_jaro_2019_DT_klic.pdf",
+   "audio": "testy-zadani-klice/AJ_POSLECH.zip"
   },
   {
    "id": "aj-2018-podzim",
    "format": "AJ",
    "title": "AJ 2018 podzim",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2018P/AJ_podzim_2018_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2018P/AJ_podzim_2018_DT_klic.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2018P/AJ_podzim_2018_DT_klic.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2018P/AJ_podzim_2018_POSLECH.zip"
   },
   {
    "id": "aj-2018-jaro",
    "format": "AJ",
    "title": "AJ 2018 jaro",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2018/AJ_jaro_2018_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2018/AJ_jaro_2018_klic.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2018/AJ_jaro_2018_klic.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2018/AJ_jaro_2018_POSLECH.zip"
   },
   {
    "id": "aj-2017-podzim",
    "format": "AJ",
    "title": "AJ 2017 podzim",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2017P/AJ_jpodzim_2017_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2017P/AJ_jpodzim_2017_klic.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2017P/AJ_jpodzim_2017_klic.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2017P/AJ_podzim_2017_POSLECH.zip"
   },
   {
    "id": "aj-2017-jaro",
    "format": "AJ",
    "title": "AJ 2017 jaro",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2017/AJ_jaro_2017_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2017/AJ_jaro_2017_klic.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2017/AJ_jaro_2017_klic.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2017/AJ_jaro_2017_POSLECH.zip"
   },
   {
    "id": "aj-2016-podzim",
    "format": "AJ",
    "title": "AJ 2016 podzim",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2016P/AJ_podzim_2016_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2016P/AJ_podzim_2016_klic.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2016P/AJ_podzim_2016_klic.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2016P/AJ_podzim_2016_POSLECH.zip"
   },
   {
    "id": "aj-2016-jaro",
    "format": "AJ",
    "title": "AJ 2016 jaro",
    "test": "anglicky-jazyk/intaktni-zaci/MZ2016/AJ_jaro_2016_DT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/MZ2016/AJ_jaro_2016_klic.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/MZ2016/AJ_jaro_2016_klic.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/MZ2016/AJ_jaro_2016_POSLECH.zip"
   },
   {
    "id": "aj-ilustracni-test-2016",
    "format": "AJ",
    "title": "AJ ilustrační test 2016",
    "test": "anglicky-jazyk/intaktni-zaci/IT/IT.pdf",
-   "key": "anglicky-jazyk/intaktni-zaci/IT/IT_klic.pdf"
+   "key": "anglicky-jazyk/intaktni-zaci/IT/IT_klic.pdf",
+   "audio": "anglicky-jazyk/intaktni-zaci/IT/AJ_poslech_ilustra%C4%8Dn%C3%AD_test_2016.zip"
   }
  ]
 }
