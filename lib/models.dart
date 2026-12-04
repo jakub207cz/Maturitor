@@ -24,8 +24,17 @@ class Source {
   String id;
   String title;
   String text;
-  String kind; // text | pdf | file | image
+  String kind; // text | pdf | file | image | link | audio
   DateTime addedAt;
+
+  /// Kniha (u předmětu s ústní zkouškou z literatury), ke které zdroj patří.
+  String? bookId;
+
+  /// Odkaz, ze kterého zdroj pochází (web, YouTube, podcast).
+  String? url;
+
+  /// Upozornění z rozpoznání (např. název souboru neodpovídá obsahu).
+  String? note;
 
   Source({
     required this.id,
@@ -33,6 +42,9 @@ class Source {
     required this.text,
     this.kind = 'text',
     DateTime? addedAt,
+    this.bookId,
+    this.url,
+    this.note,
   }) : addedAt = addedAt ?? DateTime.now();
 
   Map<String, dynamic> toJson() => {
@@ -41,6 +53,9 @@ class Source {
         'text': text,
         'kind': kind,
         'addedAt': addedAt.toIso8601String(),
+        'bookId': ?bookId,
+        'url': ?url,
+        'note': ?note,
       };
 
   factory Source.fromJson(Map<String, dynamic> j) => Source(
@@ -49,6 +64,98 @@ class Source {
         text: j['text'] ?? '',
         kind: j['kind'] ?? 'text',
         addedAt: DateTime.tryParse(j['addedAt'] ?? '') ?? DateTime.now(),
+        bookId: j['bookId'],
+        url: j['url'],
+        note: j['note'],
+      );
+}
+
+/// Normalizace jména/názvu pro porovnání (bez diakritiky, interpunkce a velikosti písmen).
+String normKey(String s) {
+  const from = 'áäčďéěëíňóöřšťúůüýž';
+  const to = 'aacdeeeinoorstuuuyz';
+  final b = StringBuffer();
+  for (final ch in s.toLowerCase().split('')) {
+    final i = from.indexOf(ch);
+    b.write(i >= 0 ? to[i] : ch);
+  }
+  return b
+      .toString()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim();
+}
+
+/// Kniha (literární dílo) pro ústní zkoušku z literatury.
+/// Kniha s prázdným [title] je „autor“ – zdroje o životě a tvorbě autora,
+/// které se použijí u všech jeho knih.
+class Book {
+  String id;
+  String author;
+  String title;
+  int attempts;
+  double scoreSum;
+  double mastery;
+  DateTime? lastDrawn;
+
+  Book({
+    required this.id,
+    required this.author,
+    this.title = '',
+    this.attempts = 0,
+    this.scoreSum = 0,
+    this.mastery = 0,
+    this.lastDrawn,
+  });
+
+  bool get isAuthorOnly => title.trim().isEmpty;
+
+  String get label => isAuthorOnly
+      ? '${author.isEmpty ? 'Neznámý autor' : author} (o autorovi)'
+      : author.isEmpty
+          ? title
+          : '$author – $title';
+
+  String get key => '${_authorKey(author)}|${titleKey(title)}';
+
+  /// Název bez mezer a teček („R.U.R.“ = „RUR“).
+  static String titleKey(String t) => normKey(t).replaceAll(' ', '');
+
+  /// Shoda autora podle příjmení (např. „K. Čapek“ = „Karel Čapek“).
+  bool sameAuthor(String other) {
+    final a = _authorKey(author), b = _authorKey(other);
+    return a.isNotEmpty && a == b;
+  }
+
+  static String _authorKey(String a) {
+    final parts = normKey(a).split(' ').where((p) => p.length > 1).toList();
+    return parts.isEmpty ? '' : parts.last;
+  }
+
+  void record(double score) {
+    attempts++;
+    scoreSum += score;
+    mastery = attempts == 1 ? score : mastery * 0.6 + score * 0.4;
+    lastDrawn = DateTime.now();
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'author': author,
+        'title': title,
+        'attempts': attempts,
+        'scoreSum': scoreSum,
+        'mastery': mastery,
+        'lastDrawn': lastDrawn?.toIso8601String(),
+      };
+
+  factory Book.fromJson(Map<String, dynamic> j) => Book(
+        id: '${j['id']}',
+        author: j['author'] ?? '',
+        title: j['title'] ?? '',
+        attempts: j['attempts'] ?? 0,
+        scoreSum: (j['scoreSum'] ?? 0).toDouble(),
+        mastery: (j['mastery'] ?? 0).toDouble(),
+        lastDrawn: DateTime.tryParse(j['lastDrawn'] ?? ''),
       );
 }
 
@@ -125,6 +232,10 @@ class Subject {
   String? cermat;
   List<ExamTest> tests;
 
+  /// Ústní zkouška z literatury: zdroje se řadí ke knihám a losují se otázky.
+  bool oral;
+  List<Book> books;
+
   Subject({
     required this.id,
     required this.name,
@@ -138,7 +249,10 @@ class Subject {
     List<Topic>? topics,
     this.cermat,
     List<ExamTest>? tests,
-  })  : updatedAt = updatedAt ?? DateTime.now(),
+    this.oral = false,
+    List<Book>? books,
+  })  : books = books ?? [],
+        updatedAt = updatedAt ?? DateTime.now(),
         deletedIds = deletedIds ?? {},
         sources = sources ?? [],
         topics = topics ?? [],
@@ -156,6 +270,90 @@ class Subject {
   void removeSource(Source src) {
     sources.remove(src);
     deletedIds.add(src.id);
+  }
+
+  // ---------- Knihy (ústní zkouška z literatury) ----------
+
+  Book? bookById(String? id) {
+    for (final b in books) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
+
+  List<Source> sourcesOf(Book b) =>
+      sources.where((s) => s.bookId == b.id).toList();
+
+  /// Knihy, které se dají losovat (dílo s alespoň jedním neprázdným zdrojem).
+  List<Book> get drawableBooks => books
+      .where((b) => !b.isAuthorOnly && sourcesOf(b).any((s) => s.text.trim().isNotEmpty))
+      .toList();
+
+  /// Najde knihu podle autora a názvu, nebo ji založí. Prázdný název = zdroj o autorovi.
+  Book findOrCreateBook(String author, String title) {
+    author = author.trim();
+    title = title.trim();
+    final t = Book.titleKey(title);
+    for (final b in books) {
+      if (Book.titleKey(b.title) != t) continue;
+      if (b.sameAuthor(author) || author.isEmpty || b.author.isEmpty) {
+        if (b.author.isEmpty && author.isNotEmpty) b.author = author;
+        return b;
+      }
+    }
+    final b = Book(id: newId(), author: author, title: title);
+    books.add(b);
+    return b;
+  }
+
+  /// Zdroje o autorovi knihy (bez konkrétního díla), použijí se u všech jeho knih.
+  List<Source> authorSourcesOf(Book b) => [
+        for (final a in books)
+          if (a.isAuthorOnly && a.id != b.id && a.sameAuthor(b.author))
+            ...sourcesOf(a),
+      ];
+
+  void removeBook(Book b) {
+    books.remove(b);
+    deletedIds.add(b.id);
+    for (final s in sources) {
+      if (s.bookId == b.id) s.bookId = null;
+    }
+  }
+
+  /// Sloučí duplicitní knihy (stejný autor a název) a smaže prázdné knihy.
+  void normalizeBooks() {
+    final byKey = <String, Book>{};
+    for (final b in [...books]) {
+      final ex = byKey[b.key];
+      if (ex == null) {
+        byKey[b.key] = b;
+        continue;
+      }
+      for (final s in sources) {
+        if (s.bookId == b.id) s.bookId = ex.id;
+      }
+      if (b.attempts > ex.attempts) {
+        ex
+          ..attempts = b.attempts
+          ..scoreSum = b.scoreSum
+          ..mastery = b.mastery
+          ..lastDrawn = b.lastDrawn;
+      }
+      books.remove(b);
+      deletedIds.add(b.id);
+    }
+    final used = sources.map((s) => s.bookId).toSet();
+    for (final b in [...books]) {
+      if (!used.contains(b.id) && b.attempts == 0) {
+        books.remove(b);
+        deletedIds.add(b.id);
+      }
+    }
+    books.sort((a, b) {
+      final c = normKey(a.author).compareTo(normKey(b.author));
+      return c != 0 ? c : normKey(a.title).compareTo(normKey(b.title));
+    });
   }
 
   /// Sloučí témata z AI: existující (podle id, případně názvu) aktualizuje, nová přidá.
@@ -203,6 +401,8 @@ class Subject {
         'topics': topics.map((t) => t.toJson()).toList(),
         'cermat': cermat,
         'tests': tests.map((t) => t.toJson()).toList(),
+        if (oral) 'oral': true,
+        'books': books.map((b) => b.toJson()).toList(),
       };
 
   factory Subject.fromJson(Map<String, dynamic> j) => Subject(
@@ -224,6 +424,10 @@ class Subject {
         cermat: j['cermat'],
         tests: ((j['tests'] ?? []) as List)
             .map((e) => ExamTest.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        oral: j['oral'] == true,
+        books: ((j['books'] ?? []) as List)
+            .map((e) => Book.fromJson(Map<String, dynamic>.from(e)))
             .toList(),
       );
 }
