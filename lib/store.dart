@@ -13,17 +13,21 @@ import 'sync.dart';
 /// Id zůstávají stabilní kvůli synchronizaci mezi verzemi.
 const defaultSubjects = [
   ('default_0', 'Čeština', 0xFFC62828, 'CJL'),
-  ('default_4', 'Literatura', 0xFF6A1B9A, 'CJL'),
+  ('default_4', 'Literatura', 0xFF6A1B9A, null),
   ('default_1', 'Angličtina', 0xFF1565C0, 'AJ'),
   ('default_2', 'IoT', 0xFF2E7D32, null),
   ('default_3', 'ESO – Elektrotechnické součástky a obvody', 0xFFEF6C00, null),
 ];
+
+/// Id výchozího předmětu Literatura (ústní zkouška).
+const literatureId = 'default_4';
 
 Subject _defaultSubject((String, String, int, String?) d) => Subject(
       id: d.$1,
       name: d.$2,
       colorValue: d.$3,
       cermat: d.$4,
+      oral: d.$1 == literatureId,
       updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
     );
 
@@ -40,7 +44,7 @@ class AppStore extends ChangeNotifier {
   Set<String> deletedSubjectIds = {};
   DateTime createdAt = DateTime.now();
   int dataVersion = 1;
-  static const _currentVersion = 2;
+  static const _currentVersion = 3;
 
   /// Lokální nastavení zařízení (nesynchronizuje se).
   SyncConfig sync = SyncConfig();
@@ -119,6 +123,17 @@ class AppStore extends ChangeNotifier {
         if (s != null && s.cermat == null) s.cermat = d.$4;
       }
       dataVersion = 2;
+    }
+    if (dataVersion < 3) {
+      // v3: Literatura = ústní zkouška (knihy + losování otázek), bez testů CERMAT
+      for (final s in subjects) {
+        if (s.id == literatureId ||
+            s.name.toLowerCase().startsWith('literatur')) {
+          s.cermat = null;
+          s.oral = true;
+        }
+      }
+      dataVersion = 3;
     }
   }
 
@@ -285,6 +300,20 @@ class AppStore extends ChangeNotifier {
       }
     }
 
+    final booksById = {for (final b in newer.books) b.id: b};
+    for (final b in older.books) {
+      final n = booksById[b.id];
+      if (n == null) {
+        booksById[b.id] = b;
+      } else if (b.attempts > n.attempts) {
+        n
+          ..attempts = b.attempts
+          ..scoreSum = b.scoreSum
+          ..mastery = b.mastery
+          ..lastDrawn = b.lastDrawn;
+      }
+    }
+
     final testsById = {for (final t in older.tests) t.id: t};
     for (final t in newer.tests) {
       final o = testsById[t.id];
@@ -296,6 +325,7 @@ class AppStore extends ChangeNotifier {
     if (remoteNewer) {
       local
         ..cermat = remote.cermat
+        ..oral = remote.oral
         ..name = remote.name
         ..colorValue = remote.colorValue
         ..difficulty = remote.difficulty
@@ -309,6 +339,9 @@ class AppStore extends ChangeNotifier {
       ..topics =
           topicsById.values.where((t) => !deleted.contains(t.id)).toList()
       ..tests =
-          testsById.values.where((t) => !deleted.contains(t.id)).toList();
+          testsById.values.where((t) => !deleted.contains(t.id)).toList()
+      ..books =
+          booksById.values.where((b) => !deleted.contains(b.id)).toList();
+    if (local.oral) local.normalizeBooks();
   }
 }

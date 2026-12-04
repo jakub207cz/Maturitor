@@ -11,6 +11,7 @@ import '../planner.dart';
 import 'cermat_screen.dart';
 import 'writing_screen.dart';
 import 'home_screen.dart';
+import 'oral_exam_screen.dart';
 import 'tutor_screen.dart';
 
 class SubjectDetailScreen extends StatefulWidget {
@@ -69,26 +70,35 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
       ),
     );
     if (ok != true || text.text.trim().isEmpty) return;
+    Source? added;
     if (edit != null) {
       edit.title = title.text.trim().isEmpty ? edit.title : title.text.trim();
       edit.text = text.text;
     } else {
-      s.sources.add(Source(
+      added = Source(
         id: newId(),
         title: title.text.trim().isEmpty
             ? 'Poznámky ${s.sources.length + 1}'
             : title.text.trim(),
         text: text.text,
-      ));
+      );
+      s.sources.add(added);
     }
     _changed();
+    if (s.oral && added != null) {
+      await _identifyAll([added]);
+      return;
+    }
     _offerTopics();
   }
 
   Future<void> _importFiles() async {
     final files = await FilePicker.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['pdf', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp'],
+      allowedExtensions: [
+        'pdf', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp',
+        if (s.oral) ...audioMimes.keys,
+      ],
     );
     if (files.isEmpty || !mounted) return;
     final needsAi = files.any((f) =>
@@ -98,7 +108,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
           'Pro import PDF a obrázků je potřeba Gemini API klíč (Nastavení).');
       return;
     }
-    var added = 0;
+    final added = <Source>[];
     for (final f in files) {
       final ext = (f.extension ?? '').toLowerCase().replaceAll('.', '');
       final bytes = await f.xFile.readAsBytes();
@@ -106,6 +116,15 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
       var kind = 'file';
       if (ext == 'txt' || ext == 'md') {
         text = utf8.decode(bytes, allowMalformed: true);
+      } else if (audioMimes.containsKey(ext)) {
+        kind = 'audio';
+        if (bytes.length > 300 * 1024 * 1024) {
+          if (mounted) showError(context, '${f.name} je větší než 300 MB.');
+          continue;
+        }
+        if (!mounted) break;
+        text = await withProgress(context, 'Poslouchám ${f.name} a dělám poznámky… (u dlouhého podcastu to může trvat i pár minut)',
+            () => gemini.readAudio(bytes, audioMimes[ext]!, f.name));
       } else {
         final mime = switch (ext) {
           'pdf' => 'application/pdf',
@@ -125,15 +144,322 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
             () => gemini.extractText(bytes, mime));
       }
       if (text == null || text.trim().isEmpty) continue;
-      s.sources.add(Source(id: newId(), title: f.name, text: text, kind: kind));
-      added++;
+      final src = Source(id: newId(), title: f.name, text: text, kind: kind);
+      s.sources.add(src);
+      added.add(src);
     }
-    if (added > 0) {
+    if (added.isNotEmpty) {
       _changed();
-      if (mounted) showInfo(context, 'Přidáno zdrojů: $added');
+      if (s.oral) {
+        await _identifyAll(added);
+        return;
+      }
+      if (mounted) showInfo(context, 'Přidáno zdrojů: ${added.length}');
       _offerTopics();
     }
   }
+
+  // ---------- Knihy (ústní zkouška z literatury) ----------
+
+  static const audioMimes = {
+    'mp3': 'audio/mp3',
+    'm4a': 'audio/aac',
+    'aac': 'audio/aac',
+    'wav': 'audio/wav',
+    'ogg': 'audio/ogg',
+    'flac': 'audio/flac',
+  };
+
+  /// AI z obsahu pozná knihu a autora a zařadí zdroje. Název souboru je jen nápověda.
+  Future<void> _identifyAll(List<Source> list) async {
+    if (!hasApiKey) {
+      showInfo(context, 'Bez API klíče nejde knihu rozpoznat – zařaď zdroj ručně.');
+      return;
+    }
+    final mismatches = <String>[];
+    final books = <String>{};
+    for (var i = 0; i < list.length; i++) {
+      final src = list[i];
+      if (!mounted) return;
+      final g = await withProgress(
+          context,
+          'Poznávám z obsahu, o jaké knize je ${list.length > 1 ? '(${i + 1}/${list.length}) ' : ''}„${src.title}“…',
+          () => gemini.identifyBook(s, src.title, src.text));
+      if (g == null) continue;
+      if (g.author.isEmpty && g.title.isEmpty) {
+        src.note = 'AI nepoznala, o jaké knize zdroj je – zařaď ho prosím ručně.';
+        mismatches.add('${src.title}: nepoznáno');
+        continue;
+      }
+      final b = s.findOrCreateBook(g.author, g.title);
+      src.bookId = b.id;
+      books.add(b.label);
+      src.note = !g.filenameMatches
+          ? 'Název neodpovídá obsahu, zařazeno podle obsahu. ${g.note}'.trim()
+          : g.confidence < 0.4
+              ? 'AI si není jistá zařazením – zkontroluj. ${g.note}'.trim()
+              : null;
+      if (src.note != null) mismatches.add('„${src.title}“ → ${b.label}\n${g.note}');
+    }
+    s.normalizeBooks();
+    _changed();
+    if (!mounted) return;
+    if (mismatches.isNotEmpty) {
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Zkontroluj zařazení'),
+          content: SingleChildScrollView(
+            child: Text('Tyhle zdroje jsem zařadil podle obsahu, ne podle názvu '
+                '(nebo si nejsem jistý). Když je to špatně, klepni u zdroje na ⋮ → Zařadit ke knize.\n\n'
+                '${mismatches.join('\n\n')}'),
+          ),
+          actions: [
+            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          ],
+        ),
+      );
+    } else if (books.isNotEmpty) {
+      showInfo(context, 'Zařazeno: ${books.join(', ')}');
+    }
+  }
+
+  Future<void> _addLink() async {
+    if (!hasApiKey) {
+      showError(context, 'Pro čtení odkazů je potřeba Gemini API klíč (Nastavení).');
+      return;
+    }
+    final c = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Přidat odkaz'),
+        content: SizedBox(
+          width: 520,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: c,
+              autofocus: true,
+              decoration: const InputDecoration(
+                  labelText: 'Odkaz (web, YouTube, podcast)', hintText: 'https://…'),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+                'AI si obsah přečte (u YouTube i „poslechne“) a udělá z něj poznámky. '
+                'U podcastů ze Spotify / Apple Podcasts přepis k dispozici není – nahraj audio jako soubor, '
+                'nebo vlož přepis přes „Vložit text“.',
+                style: TextStyle(fontSize: 12)),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Zrušit')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Přidat')),
+        ],
+      ),
+    );
+    if (url == null || url.isEmpty || !mounted) return;
+    final u = Uri.tryParse(url.startsWith('http') ? url : 'https://$url');
+    if (u == null || u.host.isEmpty) {
+      showError(context, 'Tohle nevypadá jako odkaz.');
+      return;
+    }
+    final text = await withProgress(context, 'Čtu obsah odkazu…', () => gemini.readLink(u.toString()));
+    if (text == null) return;
+    final src = Source(
+      id: newId(),
+      title: '${u.host.replaceFirst('www.', '')}${u.path.length > 1 ? u.path : ''}',
+      text: text,
+      kind: 'link',
+      url: u.toString(),
+    );
+    s.sources.add(src);
+    _changed();
+    await _identifyAll([src]);
+  }
+
+  /// Dialog pro autora a název díla. Prázdný název = zdroj jen o autorovi.
+  Future<(String, String)?> _bookDialog(String heading,
+      {String author = '', String title = ''}) async {
+    final a = TextEditingController(text: author);
+    final t = TextEditingController(text: title);
+    final existing = s.books;
+    return showDialog<(String, String)>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(heading),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              TextField(controller: a, decoration: const InputDecoration(labelText: 'Autor')),
+              TextField(
+                  controller: t,
+                  decoration: const InputDecoration(
+                      labelText: 'Dílo', helperText: 'Nech prázdné, když je zdroj jen o autorovi (život, tvorba).')),
+              if (existing.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                const Text('Nebo vyber existující:'),
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final b in existing)
+                    ActionChip(
+                      label: Text(b.label),
+                      onPressed: () => Navigator.pop(ctx, (b.author, b.title)),
+                    ),
+                ]),
+              ],
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Zrušit')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, (a.text.trim(), t.text.trim())),
+              child: const Text('Uložit')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _moveSource(Source src) async {
+    final cur = s.bookById(src.bookId);
+    final r = await _bookDialog('Zařadit ke knize', author: cur?.author ?? '', title: cur?.title ?? '');
+    if (r == null || (r.$1.isEmpty && r.$2.isEmpty)) return;
+    src.bookId = s.findOrCreateBook(r.$1, r.$2).id;
+    src.note = null;
+    s.normalizeBooks();
+    _changed();
+  }
+
+  Future<void> _editBook(Book b) async {
+    final r = await _bookDialog('Upravit knihu', author: b.author, title: b.title);
+    if (r == null || (r.$1.isEmpty && r.$2.isEmpty)) return;
+    b
+      ..author = r.$1
+      ..title = r.$2;
+    s.normalizeBooks(); // stejná kniha už existuje → sloučí se
+    _changed();
+  }
+
+  Future<void> _sourceMenu(Source src, String v) async {
+    switch (v) {
+      case 'edit':
+        await _addText(edit: src);
+      case 'move':
+        await _moveSource(src);
+      case 'identify':
+        await _identifyAll([src]);
+      case 'delete':
+        if (await confirm(context, 'Smazat zdroj „${src.title}“?', ok: 'Smazat', cancel: 'Ne')) {
+          s.removeSource(src);
+          s.normalizeBooks();
+          _changed();
+        }
+    }
+  }
+
+  Widget _sourceTile(Source src, {bool indent = false}) => ListTile(
+        contentPadding: EdgeInsets.only(left: indent ? 24 : 8, right: 0),
+        leading: Icon(switch (src.kind) {
+          'pdf' => Icons.picture_as_pdf_outlined,
+          'image' => Icons.image_outlined,
+          'link' => Icons.link,
+          'audio' => Icons.podcasts,
+          _ => Icons.description_outlined,
+        }),
+        title: Text(src.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(
+            '${src.text.length} znaků · ${src.text.replaceAll('\n', ' ').substring(0, src.text.length.clamp(0, 80))}…',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (src.note != null)
+            Text('⚠ ${src.note}',
+                style: const TextStyle(color: Colors.orange, fontSize: 12),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis),
+        ]),
+        onTap: () => _addText(edit: src),
+        trailing: PopupMenuButton<String>(
+          onSelected: (v) => _sourceMenu(src, v),
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'edit', child: Text('Zobrazit / upravit')),
+            PopupMenuItem(value: 'move', child: Text('Zařadit ke knize')),
+            PopupMenuItem(value: 'identify', child: Text('Znovu rozpoznat z obsahu')),
+            PopupMenuItem(value: 'delete', child: Text('Smazat')),
+          ],
+        ),
+      );
+
+  List<Widget> _booksSection(TextTheme tt) {
+    final unassigned = s.sources.where((x) => s.bookById(x.bookId) == null).toList();
+    final works = s.books.where((b) => !b.isAuthorOnly).length;
+    return [
+      Row(children: [
+        Expanded(child: Text('Knihy ($works)', style: tt.titleMedium)),
+        IconButton(
+            tooltip: 'Vložit text / přepis',
+            onPressed: () => _addText(),
+            icon: const Icon(Icons.note_add_outlined)),
+        IconButton(
+            tooltip: 'Přidat odkaz (web, YouTube, podcast)',
+            onPressed: _addLink,
+            icon: const Icon(Icons.add_link)),
+        IconButton(
+            tooltip: 'Nahrát soubory (rozbory PDF/text, fotky, audio podcastu)',
+            onPressed: _importFiles,
+            icon: const Icon(Icons.upload_file)),
+      ]),
+      Text(
+          'Nahraj svoje rozbory knih, fotky zápisků, odkazy nebo podcasty. AI z obsahu pozná, o jaké knize '
+          'a autorovi jsou, a všechno k jedné knize spojí dohromady. Zdroje „o autorovi“ se použijí u všech jeho knih.',
+          style: tt.bodySmall),
+      const SizedBox(height: 8),
+      if (s.sources.isEmpty) const Text('Zatím žádné knihy.'),
+      for (final b in s.books)
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            leading: Icon(b.isAuthorOnly ? Icons.person_outline : Icons.menu_book_outlined),
+            title: Text(b.label),
+            subtitle: Text([
+              '${s.sourcesOf(b).length} ${_zdroje(s.sourcesOf(b).length)}',
+              if (!b.isAuthorOnly && s.authorSourcesOf(b).isNotEmpty)
+                '+ ${s.authorSourcesOf(b).length} o autorovi',
+              if (b.attempts > 0) 'zkoušeno ${b.attempts}× · ${(b.mastery * 100).round()} %',
+            ].join(' · ')),
+            trailing: PopupMenuButton<String>(
+              onSelected: (v) async {
+                if (v == 'edit') {
+                  await _editBook(b);
+                } else if (v == 'delete' &&
+                    await confirm(context, 'Smazat „${b.label}“?',
+                        body: 'Smažou se i všechny zdroje k této knize.', ok: 'Smazat')) {
+                  for (final x in s.sourcesOf(b)) {
+                    s.removeSource(x);
+                  }
+                  s.removeBook(b);
+                  _changed();
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('Přejmenovat / sloučit')),
+                PopupMenuItem(value: 'delete', child: Text('Smazat knihu')),
+              ],
+            ),
+            children: [for (final src in s.sourcesOf(b)) _sourceTile(src, indent: true)],
+          ),
+        ),
+      if (unassigned.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text('Nezařazené (${unassigned.length})', style: tt.titleSmall),
+        for (final src in unassigned) Card(child: _sourceTile(src)),
+      ],
+    ];
+  }
+
+  static String _zdroje(int n) => n == 1 ? 'zdroj' : n >= 2 && n <= 4 ? 'zdroje' : 'zdrojů';
 
   Future<void> _offerTopics() async {
     if (!hasApiKey || !mounted) return;
@@ -204,6 +530,12 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
   }
 
   Future<void> _menu(String v) async {
+    if (v == 'oral') {
+      s.oral = !s.oral;
+      if (s.oral) s.cermat = null;
+      _changed();
+      return;
+    }
     if (v == 'cermat') {
       s.cermat = s.cermat != null
           ? null
@@ -252,10 +584,16 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
         actions: [
           PopupMenuButton<String>(
             onSelected: _menu,
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'rename', child: Text('Přejmenovat')),
-              PopupMenuItem(value: 'cermat', child: Text('Testy CERMAT zapnout / vypnout')),
-              PopupMenuItem(value: 'delete', child: Text('Smazat předmět')),
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'rename', child: Text('Přejmenovat')),
+              if (!s.oral)
+                const PopupMenuItem(value: 'cermat', child: Text('Testy CERMAT zapnout / vypnout')),
+              PopupMenuItem(
+                  value: 'oral',
+                  child: Text(s.oral
+                      ? 'Vypnout ústní zkoušku z literatury'
+                      : 'Zapnout ústní zkoušku z literatury')),
+              const PopupMenuItem(value: 'delete', child: Text('Smazat předmět')),
             ],
           ),
         ],
@@ -264,7 +602,19 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           Wrap(spacing: 8, runSpacing: 8, children: [
-            FilledButton.icon(
+            if (s.oral)
+              FilledButton.icon(
+                onPressed: s.drawableBooks.isNotEmpty
+                    ? () async {
+                        await Navigator.push(context,
+                            MaterialPageRoute(builder: (_) => OralExamScreen(subject: s)));
+                        if (mounted) setState(() {});
+                      }
+                    : null,
+                icon: const Icon(Icons.record_voice_over),
+                label: const Text('Ústní zkouška'),
+              ),
+            (s.oral ? FilledButton.tonalIcon : FilledButton.icon)(
               onPressed: canStudy
                   ? () async {
                       await startStudy(context, s);
@@ -284,7 +634,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
               icon: const Icon(Icons.chat_outlined),
               label: const Text('Zeptat se tutora'),
             ),
-            if (s.cermat != null)
+            if (s.cermat != null && !s.oral)
               FilledButton.tonalIcon(
                 onPressed: () async {
                   await Navigator.push(
@@ -307,7 +657,14 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                 label: Text('Písemná práce (${s.tests.where((t) => t.kind == 'pp').length})'),
               ),
           ]),
-          if (!canStudy)
+          if (s.oral && s.drawableBooks.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('Pro ústní zkoušku nahraj aspoň jednu knihu (rozbor, poznámky, podcast).',
+                  style: tt.bodySmall),
+            ),
+          if (s.oral) ...[const SizedBox(height: 16), ..._booksSection(tt)],
+          if (!canStudy && !s.oral)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
@@ -367,6 +724,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
           ),
 
           // --- zdroje ---
+          if (!s.oral) ...[
           const SizedBox(height: 16),
           Row(children: [
             Expanded(child: Text('Zdroje (${s.sources.length})', style: tt.titleMedium)),
@@ -408,6 +766,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                 ),
               ),
             ),
+          ],
 
           // --- témata ---
           const SizedBox(height: 16),

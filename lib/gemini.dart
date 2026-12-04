@@ -186,6 +186,67 @@ class WritingTaskEval {
       );
 }
 
+final _bookGuessSchema = _obj({
+  'author': _str,
+  'title': _str,
+  'filenameMatches': {'type': 'BOOLEAN'},
+  'note': _str,
+  'confidence': {'type': 'NUMBER'},
+});
+
+final _oralTicketSchema = _obj({
+  'questions': _arr(_obj({'area': _str, 'question': _str, 'expected': _str})),
+  'excerpt': _str,
+}, ['questions']);
+
+final _oralEvalSchema = _obj({
+  'points': _arr(_obj({
+    'score': {'type': 'NUMBER'},
+    'comment': _str,
+  })),
+  'grade': {'type': 'INTEGER'},
+  'summary': _str,
+  'tips': _arr(_str),
+  'model': _str,
+});
+
+/// Odhad, ke které knize zdroj patří.
+class BookGuess {
+  final String author, title, note;
+  final bool filenameMatches;
+  final double confidence;
+  BookGuess({
+    required this.author,
+    required this.title,
+    required this.filenameMatches,
+    required this.note,
+    required this.confidence,
+  });
+}
+
+class OralQuestion {
+  final String area, question, expected;
+  OralQuestion(this.area, this.question, this.expected);
+}
+
+/// Vylosovaný pracovní list k ústní zkoušce.
+class OralTicket {
+  final List<OralQuestion> questions;
+  final String excerpt;
+  OralTicket(this.questions, this.excerpt);
+}
+
+class OralEvaluation {
+  final List<(double, String)> points; // (skóre 0–1, komentář) pro každou otázku
+  final int grade;
+  final String summary, model;
+  final List<String> tips;
+  OralEvaluation(this.points, this.grade, this.summary, this.tips, this.model);
+
+  double get score =>
+      points.isEmpty ? 0 : points.fold(0.0, (a, p) => a + p.$1) / points.length;
+}
+
 final _evalSchema = _obj({
   'score': {'type': 'NUMBER'},
   'verdict': {
@@ -246,6 +307,7 @@ class GeminiClient {
     String? system,
     Map<String, dynamic>? schema,
     bool webSearch = false,
+    bool urlContext = false,
     double temperature = 0.7,
     int? maxOutputTokens,
   }) async {
@@ -269,9 +331,10 @@ class GeminiClient {
             {'text': system}
           ]
         },
-      if (webSearch)
+      if (webSearch || urlContext)
         'tools': [
-          {'google_search': {}}
+          if (webSearch) {'google_search': {}},
+          if (urlContext) {'url_context': {}},
         ],
     };
     // Pořadí modelů: vybraný, pak záložní Flash modely.
@@ -601,7 +664,8 @@ class GeminiClient {
     final b = StringBuffer();
     for (final src in s.sources) {
       if (b.length > maxChars) break;
-      b.writeln('### ZDROJ: ${src.title}');
+      final book = s.bookById(src.bookId);
+      b.writeln('### ZDROJ: ${src.title}${book == null ? '' : ' (patří k: ${book.label})'}');
       final remaining = maxChars - b.length;
       if (remaining <= 0) break;
       b.writeln(src.text.length > remaining
@@ -721,6 +785,247 @@ class GeminiClient {
       system: system,
       webSearch: web,
       temperature: 0.5,
+    );
+  }
+
+  // ---------- Literatura: knihy a ústní zkouška ----------
+
+  /// Pozná z OBSAHU zdroje, ke které knize (a autorovi) patří. Název souboru je jen nápověda.
+  Future<BookGuess> identifyBook(Subject s, String fileName, String text) async {
+    final known = s.books.map((b) => '- ${b.label}').join('\n');
+    final sample = text.length > 40000
+        ? '${text.substring(0, 30000)}\n[…]\n${text.substring(text.length - 8000)}'
+        : text;
+    final j = await _json(
+      'Student nahrál materiál k ústní maturitě z literatury (rozbor knihy, zápisky, přepis podcastu, '
+      'článek o autorovi…). Urči z OBSAHU textu, o kterém literárním díle a autorovi je. '
+      'Název souboru „$fileName“ ber jen jako nápovědu – soubory bývají pojmenované „Autor - Dílo“, '
+      'ale někdy špatně nebo vůbec. Když obsah a název nesouhlasí, PLATÍ OBSAH.\n'
+      'Pole: "author" = celé jméno autora v obvyklém českém tvaru (např. „Karel Čapek“); '
+      '"title" = název díla v obvyklém českém tvaru (např. „R.U.R.“); když je materiál jen o autorovi '
+      '(život, tvorba) a ne o jednom díle, dej "title" prázdný; '
+      '"filenameMatches" = false, jen když název souboru jasně ukazuje na JINÉ dílo nebo autora než obsah; '
+      '"note" = krátké vysvětlení česky, když název nesouhlasí nebo si nejsi jistý (jinak prázdné); '
+      '"confidence" = 0–1, jak moc si jsi jistý.\n'
+      '${known.isEmpty ? '' : 'Knihy, které už student má (když jde o některou z nich, použij PŘESNĚ stejný zápis autora i názvu):\n$known\n'}'
+      '\n=== OBSAH ===\n$sample\n=== KONEC ===',
+      _bookGuessSchema,
+      temperature: 0.1,
+    );
+    return BookGuess(
+      author: '${j['author'] ?? ''}'.trim(),
+      title: '${j['title'] ?? ''}'.trim(),
+      filenameMatches: j['filenameMatches'] != false,
+      note: '${j['note'] ?? ''}'.trim(),
+      confidence: (num.tryParse('${j['confidence']}') ?? 0.5).toDouble(),
+    );
+  }
+
+  static const _litNotes =
+      'Zachyť VŠECHNO, co se hodí k ústní maturitě z literatury: autor a jeho život, tvorba a směr, '
+      'literární období a kontext, děj (podrobně), postavy a jejich vztahy, téma a motivy, časoprostor, '
+      'kompozice, literární druh a žánr, vypravěč, jazykové prostředky, citace, zajímavosti a výklad díla. '
+      'Piš česky, přehledně v Markdownu s nadpisy. Nic si nevymýšlej, piš jen to, co v materiálu skutečně je.';
+
+  /// Obsah odkazu: YouTube video/podcast (Gemini ho „zhlédne“) nebo webová stránka (url_context).
+  Future<String> readLink(String url) async {
+    final yt = RegExp(r'(youtube\.com|youtu\.be)/', caseSensitive: false).hasMatch(url);
+    final r = await _generate(
+      contents: [
+        {
+          'role': 'user',
+          'parts': [
+            if (yt) {
+              'file_data': {'file_uri': url, 'mime_type': 'video/*'}
+            },
+            {
+              'text': yt
+                  ? 'Toto video (často podcast nebo rozbor knihy) zpracuj na podrobné studijní poznámky. $_litNotes'
+                  : 'Přečti obsah této stránky: $url\nZpracuj ho na podrobné studijní poznámky. $_litNotes '
+                      'Když stránku nejde otevřít nebo nemá žádný obsah k literatuře, vrať jen text „NELZE“.'
+            }
+          ]
+        }
+      ],
+      urlContext: !yt,
+      temperature: 0.2,
+      maxOutputTokens: 32768,
+    );
+    final t = r.text.trim();
+    if (t.isEmpty || t == 'NELZE' || t.length < 80) {
+      throw GeminiException(
+          'Z odkazu se nepodařilo nic přečíst. Zkus vložit přepis nebo poznámky ručně (Vložit text), '
+          'nebo nahrát audio podcastu jako soubor.');
+    }
+    return t;
+  }
+
+  /// Nahraje soubor přes Gemini Files API (pro velké nahrávky). Vrací (name, uri).
+  Future<(String, String)> _uploadFile(Uint8List bytes, String mime, String name) async {
+    final start = await http.post(
+      Uri.parse('https://generativelanguage.googleapis.com/upload/v1beta/files'),
+      headers: {
+        'x-goog-api-key': apiKey,
+        'X-Goog-Upload-Protocol': 'resumable',
+        'X-Goog-Upload-Command': 'start',
+        'X-Goog-Upload-Header-Content-Length': '${bytes.length}',
+        'X-Goog-Upload-Header-Content-Type': mime,
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        'file': {'display_name': name}
+      }),
+    );
+    final uploadUrl = start.headers['x-goog-upload-url'];
+    if (start.statusCode >= 300 || uploadUrl == null) {
+      throw GeminiException('Nahrání souboru do Gemini selhalo (${start.statusCode}).');
+    }
+    final up = await http
+        .post(Uri.parse(uploadUrl),
+            headers: {
+              'X-Goog-Upload-Offset': '0',
+              'X-Goog-Upload-Command': 'upload, finalize',
+            },
+            body: bytes)
+        .timeout(const Duration(minutes: 10));
+    if (up.statusCode >= 300) {
+      throw GeminiException('Nahrání souboru do Gemini selhalo (${up.statusCode}).');
+    }
+    var file = Map<String, dynamic>.from(jsonDecode(up.body)['file']);
+    // zpracování audia chvíli trvá
+    for (var i = 0; i < 60 && file['state'] == 'PROCESSING'; i++) {
+      await Future.delayed(const Duration(seconds: 3));
+      final g = await http.get(Uri.parse('$_base/${file['name']}'),
+          headers: {'x-goog-api-key': apiKey});
+      if (g.statusCode < 300) file = Map<String, dynamic>.from(jsonDecode(g.body));
+    }
+    if (file['state'] == 'FAILED') {
+      throw GeminiException('Gemini soubor nedokázal zpracovat.');
+    }
+    return ('${file['name']}', '${file['uri']}');
+  }
+
+  /// Podcast / nahrávka → podrobné poznámky.
+  Future<String> readAudio(Uint8List bytes, String mime, String name) async {
+    const prompt = 'Toto je nahrávka (podcast, přednáška nebo rozbor knihy). Zpracuj ji na podrobné '
+        'studijní poznámky. $_litNotes';
+    if (bytes.length < 15 * 1024 * 1024) {
+      final r = await _generate(contents: [
+        {
+          'role': 'user',
+          'parts': [
+            {
+              'inline_data': {'mime_type': mime, 'data': base64Encode(bytes)}
+            },
+            {'text': prompt}
+          ]
+        }
+      ], temperature: 0.2, maxOutputTokens: 32768);
+      return r.text.trim();
+    }
+    final (fname, uri) = await _uploadFile(bytes, mime, name);
+    try {
+      final r = await _generate(contents: [
+        {
+          'role': 'user',
+          'parts': [
+            {
+              'file_data': {'mime_type': mime, 'file_uri': uri}
+            },
+            {'text': prompt}
+          ]
+        }
+      ], temperature: 0.2, maxOutputTokens: 32768);
+      return r.text.trim();
+    } finally {
+      http.delete(Uri.parse('$_base/$fname'), headers: {'x-goog-api-key': apiKey}).ignore();
+    }
+  }
+
+  static String bookContext(Subject s, Book b, {int maxChars = 250000}) {
+    final buf = StringBuffer();
+    for (final (label, list) in [
+      ('ZDROJ KE KNIZE', s.sourcesOf(b)),
+      ('ZDROJ O AUTOROVI', s.authorSourcesOf(b)),
+    ]) {
+      for (final src in list) {
+        final left = maxChars - buf.length;
+        if (left <= 0) break;
+        buf.writeln('### $label: ${src.title}${src.url == null ? '' : ' (${src.url})'}');
+        buf.writeln(src.text.length > left ? src.text.substring(0, left) : src.text);
+        buf.writeln();
+      }
+    }
+    return buf.toString();
+  }
+
+  String _oralSystem(Subject s, Book b) =>
+      'Jsi zkoušející u ústní maturitní zkoušky z českého jazyka a literatury v ČR. '
+      'Student si vylosoval dílo „${b.title}“ (${b.author.isEmpty ? 'autor neuveden' : b.author}). '
+      'Podkladem jsou studentovy vlastní materiály (rozbory, poznámky, přepisy podcastů) – všechny níže '
+      'patří k jednomu dílu a tvoří JEDEN celek, informace z nich kombinuj. Vycházej především z nich; '
+      'obecně známá fakta o díle a autorovi smíš doplnit, ale označ je „[mimo podklady]“. Komunikuj česky.\n\n'
+      '=== PODKLADY ===\n${bookContext(s, b)}=== KONEC PODKLADŮ ===';
+
+  /// Vylosovaný „pracovní list“: otázky k dílu jako u ústní maturity.
+  Future<OralTicket> oralTicket(Subject s, Book b) async {
+    final j = await _json(
+      'Připrav pracovní list k ústní zkoušce z tohoto díla, jak to chodí u maturity: 5–7 otázek, '
+      'na které student odpovídá. Vždy zahrň: děj (stručně převyprávět), '
+      'postavy a jejich charakteristiku, téma a motivy, kompozici / literární druh a žánr / vypravěče, '
+      'autora (život, další díla), literární období a směr (kontext doby). Podle podkladů můžeš přidat '
+      'jazykové prostředky, časoprostor nebo význam díla. Otázky formuluj konkrétně k tomuto dílu '
+      '(ne obecně), každá ať jde zodpovědět z podkladů. Do "area" dej krátký název okruhu (např. „Děj“), '
+      'do "question" otázku, do "expected" stručně klíčové body, které by správná odpověď měla obsahovat. '
+      'Když podklady obsahují úryvek z díla, dej jeden krátký (max 12 řádků) do "excerpt", jinak prázdné.',
+      _oralTicketSchema,
+      system: _oralSystem(s, b),
+      temperature: 0.8,
+    );
+    final qs = [
+      for (final q in (j['questions'] as List? ?? []))
+        OralQuestion('${q['area'] ?? ''}', '${q['question'] ?? ''}', '${q['expected'] ?? ''}')
+    ].where((q) => q.question.trim().isNotEmpty).toList();
+    if (qs.isEmpty) throw GeminiException('AI nepřipravila žádné otázky. Zkus to znovu.');
+    return OralTicket(qs, '${j['excerpt'] ?? ''}'.trim());
+  }
+
+  /// Vyhodnotí písemnou odpověď u ústní zkoušky.
+  Future<OralEvaluation> evaluateOral(
+      Subject s, Book b, OralTicket t, String answer) async {
+    final qs = [
+      for (var i = 0; i < t.questions.length; i++)
+        '${i + 1}. [${t.questions[i].area}] ${t.questions[i].question}\n   Klíčové body: ${t.questions[i].expected}'
+    ].join('\n');
+    final j = await _json(
+      'Student odpověděl na pracovní list písemně (může psát v bodech a zkratkách, za formu ani pravopis '
+      'nestrhávej, hodnoť obsah). Vyhodnoť odpověď podle PODKLADŮ jako přísný, ale férový '
+      'maturitní zkoušející.\n\nOTÁZKY:\n$qs\n\nODPOVĚĎ STUDENTA:\n'
+      '${answer.trim().isEmpty ? '(bez odpovědi)' : answer}\n\n'
+      'Pro KAŽDOU otázku (ve stejném pořadí) vrať "score" 0–1 a "comment" (2–4 věty: co řekl dobře, '
+      'co chybělo nebo bylo špatně a jak to podle podkladů správně je). Do "grade" dej známku 1–5 jako '
+      'u maturity, do "summary" celkové hodnocení (2–4 věty), do "tips" 2–4 konkrétní rady, co si '
+      'zopakovat, a do "model" stručnou vzorovou odpověď v bodech podle podkladů.',
+      _oralEvalSchema,
+      system: _oralSystem(s, b),
+      temperature: 0.2,
+      maxOutputTokens: 16384,
+    );
+    final points = (j['points'] as List? ?? []);
+    return OralEvaluation(
+      [
+        for (var i = 0; i < t.questions.length; i++)
+          (
+            i < points.length
+                ? (num.tryParse('${points[i]['score']}') ?? 0).toDouble().clamp(0.0, 1.0)
+                : 0.0,
+            i < points.length ? '${points[i]['comment'] ?? ''}' : '',
+          )
+      ],
+      (num.tryParse('${j['grade']}')?.round() ?? 5).clamp(1, 5),
+      '${j['summary'] ?? ''}',
+      [for (final t in (j['tips'] as List? ?? [])) '$t'],
+      '${j['model'] ?? ''}',
     );
   }
 }
