@@ -123,7 +123,8 @@ final _evalSchema = _obj({
 class GeminiClient {
   final String apiKey;
   final String model;
-  GeminiClient(this.apiKey, this.model);
+  GeminiClient(String apiKey, this.model)
+      : apiKey = apiKey.replaceAll(RegExp(r'\s+'), '');
 
   static const _base = 'https://generativelanguage.googleapis.com/v1beta';
 

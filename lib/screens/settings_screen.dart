@@ -34,7 +34,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _saveAi() {
-    store.settings.apiKey = _key.text.trim();
+    store.settings.apiKey = SyncConfig.cleanKey(_key.text);
     store.settings.model =
         _model.text.trim().isEmpty ? 'gemini-flash-latest' : _model.text.trim();
     store.updateSettings();
@@ -56,13 +56,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _auth(bool signUp) async {
+    final url = SyncConfig.normalizeUrl(_url.text);
+    final key = SyncConfig.cleanKey(_anon.text);
+    final email = _email.text.trim();
+    final problem = SyncConfig.validate(url, key) ??
+        (RegExp(r'^\S+@\S+\.\S+$').hasMatch(email) ? null : 'Zadej platný e-mail.') ??
+        (_password.text.length < 6 ? 'Heslo musí mít aspoň 6 znaků.' : null);
+    if (problem != null) {
+      showError(context, problem);
+      return;
+    }
+    // ukázat opravené hodnoty, ať uživatel vidí, co se použije
+    _url.text = url;
+    _anon.text = key;
     store.sync
-      ..url = _url.text.trim()
-      ..anonKey = _anon.text.trim();
+      ..url = url
+      ..anonKey = key;
     final client = SyncClient(store.sync);
     final ok = await withProgress(context, 'Přihlašuji…', () async {
-      await client.authenticate(_email.text.trim(), _password.text,
-          signUp: signUp);
+      try {
+        await client.authenticate(email, _password.text, signUp: signUp);
+      } on SyncException {
+        rethrow;
+      } catch (e) {
+        throw SyncException(friendlyNetworkError(e));
+      }
       return true;
     });
     await store.saveDevice();
@@ -183,6 +201,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 8),
           TextField(
             controller: _key,
+            autocorrect: false,
+            enableSuggestions: false,
             obscureText: !_showKey,
             decoration: InputDecoration(
               labelText: 'Gemini API klíč',
@@ -197,6 +217,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 8),
           TextField(
             controller: _model,
+            autocorrect: false,
+            enableSuggestions: false,
             decoration: const InputDecoration(
               labelText: 'Model',
               helperText: 'Výchozí: gemini-flash-latest (rychlý a levný)',
@@ -285,10 +307,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             TextField(
                 controller: _url,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
                     labelText: 'Supabase Project URL (https://xxxx.supabase.co)')),
             TextField(
                 controller: _anon,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.visiblePassword,
                 decoration: const InputDecoration(labelText: 'anon / publishable key')),
             TextField(
                 controller: _email,

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -35,7 +37,34 @@ class SyncConfig {
 
   bool get isLoggedIn => url.isNotEmpty && refreshToken.isNotEmpty;
 
-  String get baseUrl => url.trim().replaceAll(RegExp(r'/+$'), '');
+  String get baseUrl => normalizeUrl(url);
+
+  /// Opraví URL zadanou na mobilu: odstraní mezery, čárky z automatických
+  /// oprav klávesnice nahradí tečkami, doplní https:// a ořízne lomítka / cesty API.
+  static String normalizeUrl(String raw) {
+    var u = cleanKey(raw).replaceAll(',', '.').replaceAll(RegExp(r'\.{2,}'), '.');
+    if (u.isEmpty) return '';
+    if (!u.contains('://')) u = 'https://$u';
+    u = u.replaceAll(RegExp(r'/(rest|auth)/v1.*$'), '').replaceAll(RegExp(r'/+$'), '');
+    return u;
+  }
+
+  /// Klíče a tokeny nikdy neobsahují bílé znaky – odstraníme všechny.
+  static String cleanKey(String raw) => raw.replaceAll(RegExp(r'\s+'), '');
+
+  /// Česká chyba, pokud URL nevypadá jako adresa projektu Supabase, jinak null.
+  static String? validate(String url, String key) {
+    final uri = Uri.tryParse(url);
+    if (url.isEmpty || uri == null || uri.host.isEmpty || !uri.host.contains('.') ||
+        !RegExp(r'^[a-z0-9.-]+$').hasMatch(uri.host)) {
+      return 'Adresa projektu nevypadá správně. Má mít tvar https://xxxx.supabase.co '
+          '(najdeš ji v Supabase → Project Settings → API).';
+    }
+    if (key.length < 20) {
+      return 'Chybí nebo je moc krátký „anon / publishable“ klíč (Project Settings → API).';
+    }
+    return null;
+  }
 
   Map<String, dynamic> toJson() => {
         'url': url,
@@ -67,6 +96,19 @@ class SyncConfig {
   }
 }
 
+/// Srozumitelná česká chyba místo surové výjimky (síť, špatná adresa…).
+String friendlyNetworkError(Object e) {
+  if (e is SyncException) return e.message;
+  if (e is FormatException) {
+    return 'Neplatná adresa projektu nebo nečekaná odpověď serveru. Zkontroluj URL (https://xxxx.supabase.co).';
+  }
+  if (e is TimeoutException) return 'Server neodpovídá. Zkus to prosím za chvíli.';
+  if (e is SocketException || e is http.ClientException || e is HandshakeException) {
+    return 'Nepodařilo se připojit k serveru. Zkontroluj internet a adresu projektu.';
+  }
+  return 'Neočekávaná chyba: $e';
+}
+
 class SyncException implements Exception {
   final String message;
   SyncException(this.message);
@@ -80,7 +122,7 @@ class SyncClient {
   SyncClient(this.c);
 
   Map<String, String> get _baseHeaders => {
-        'apikey': c.anonKey.trim(),
+        'apikey': SyncConfig.cleanKey(c.anonKey),
         'Content-Type': 'application/json',
       };
 

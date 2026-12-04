@@ -211,8 +211,9 @@ class AppStore extends ChangeNotifier {
       Reminders.reschedule(this); // dnešek mohl být splněn na jiném zařízení
       return null;
     } catch (e) {
-      syncStatus = 'Chyba synchronizace: $e';
-      return '$e';
+      final msg = friendlyNetworkError(e);
+      syncStatus = 'Chyba synchronizace: $msg';
+      return msg;
     } finally {
       syncing = false;
       notifyListeners();

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'gemini.dart';
 import 'models.dart';
+import 'sync.dart';
 import 'store.dart';
 
 /// Globální úložiště dat aplikace (načte se v main()).
@@ -15,7 +16,11 @@ bool get hasApiKey => store.settings.apiKey.trim().isNotEmpty;
 /// Pomocná funkce pro zobrazení chyby.
 void showError(BuildContext context, Object e) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text('$e'),
+    content: Text(e is String
+        ? e
+        : e is GeminiException
+            ? e.message
+            : friendlyNetworkError(e)),
     backgroundColor: Theme.of(context).colorScheme.error,
     duration: const Duration(seconds: 6),
   ));
