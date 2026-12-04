@@ -203,6 +203,44 @@ class GeminiClient {
 
   static const _base = 'https://generativelanguage.googleapis.com/v1beta';
 
+  /// Model, na který se přepne, když vybraný model nemá kvótu na free tieru.
+  static const fallbackModel = 'gemini-flash-latest';
+
+  /// Modely, které v tomto běhu appky vrátily „limit: 0“ (free tier).
+  static final _freeTierBlocked = <String>{};
+
+  /// Záložní modely, když vybraný model selže (přetížení, kvóta).
+  static const fallbackChain = [fallbackModel, 'gemini-3.5-flash-lite'];
+
+  /// Vybraný model nemá kvótu na free tieru → appka trvale přešla na Flash.
+  static String? lastFallbackFrom;
+
+  /// Dočasné přepnutí kvůli přetížení: (z modelu, na model).
+  static (String, String)? lastTempFallback;
+
+  static bool _isZeroQuota(String body) =>
+      RegExp(r'limit:\s*0\b').hasMatch(body);
+
+  /// Srozumitelná česká hláška k chybě 429.
+  static String quotaMessage(String model, String raw) {
+    final zero = _isZeroQuota(raw);
+    final retry = RegExp(r'retry in ((?:\d+h)?(?:\d+m)?\d+)').firstMatch(raw)?.group(1);
+    final b = StringBuffer();
+    if (zero) {
+      b.writeln('Model $model nemá s tvým API klíčem žádnou bezplatnou kvótu (limit 0).');
+    } else {
+      b.writeln('Vyčerpal(a) jsi kvótu Gemini API pro model $model.');
+    }
+    b.writeln('Pozor: předplatné Gemini (Plus/Pro/Advanced) se na API klíč z AI Studia nevztahuje, '
+        'klíč je pořád na bezplatném tieru.');
+    b.writeln('Co s tím: v Nastavení vyber model „$fallbackModel“ (funguje zdarma), '
+        'nebo v AI Studiu (aistudio.google.com) zapni u projektu billing.');
+    if (retry != null && !zero) {
+      b.write('Kvóta se obnoví asi za ${retry}s.');
+    }
+    return b.toString().trim();
+  }
+
   Future<GeminiResult> _generate({
     required List<Map<String, dynamic>> contents,
     String? system,
@@ -236,31 +274,73 @@ class GeminiClient {
           {'google_search': {}}
         ],
     };
-    http.Response r;
-    var attempt = 0;
-    while (true) {
-      r = await http
-          .post(
-            Uri.parse('$_base/models/${model.trim()}:generateContent'),
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': apiKey.trim(),
-            },
-            body: jsonEncode(body),
-          )
-          .timeout(const Duration(minutes: 3));
-      // krátké opakování při přetížení / limitu
-      if ((r.statusCode == 429 || r.statusCode == 503) && attempt < 2) {
-        attempt++;
-        await Future.delayed(Duration(seconds: 3 * attempt));
-        continue;
+    // Pořadí modelů: vybraný, pak záložní Flash modely.
+    final chain = <String>[];
+    for (final m in [model.trim(), ...fallbackChain]) {
+      if (m.isNotEmpty && !_freeTierBlocked.contains(m) && !chain.contains(m)) {
+        chain.add(m);
       }
-      break;
     }
+    if (chain.isEmpty) chain.add(fallbackModel);
+    const delays = [2, 5, 10];
+    late http.Response r;
+    late String useModel;
+    String? lastErr;
+    for (var i = 0; i < chain.length; i++) {
+      useModel = chain[i];
+      var attempt = 0;
+      while (true) {
+        r = await http
+            .post(
+              Uri.parse('$_base/models/$useModel:generateContent'),
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey.trim(),
+              },
+              body: jsonEncode(body),
+            )
+            .timeout(const Duration(minutes: 3));
+        if (r.statusCode == 429 && _isZeroQuota(r.body)) {
+          // Model nemá na free tieru žádnou kvótu (typicky Pro) → další model.
+          _freeTierBlocked.add(useModel);
+          if (useModel == model.trim()) lastFallbackFrom = useModel;
+          break;
+        }
+        // přetížení (503) / dočasný limit (429) → chvíli počkat a zkusit znovu
+        if ((r.statusCode == 429 || r.statusCode == 503 || r.statusCode == 500) &&
+            attempt < delays.length) {
+          await Future.delayed(Duration(seconds: delays[attempt]));
+          attempt++;
+          continue;
+        }
+        break;
+      }
+      final retryable = r.statusCode == 429 ||
+          r.statusCode == 503 ||
+          r.statusCode == 500 ||
+          r.statusCode == 404;
+      if (r.statusCode < 300 || !retryable) break;
+      lastErr = '$useModel: ${r.statusCode}';
+      if (i + 1 < chain.length && lastFallbackFrom == null) {
+        lastTempFallback = (useModel, chain[i + 1]);
+      }
+    }
+    if (r.statusCode < 300 && useModel == model.trim()) lastTempFallback = null;
     final decoded = jsonDecode(utf8.decode(r.bodyBytes));
     if (r.statusCode >= 300) {
+      lastTempFallback = null;
       final msg = decoded is Map ? (decoded['error']?['message']) : null;
-      throw GeminiException('Gemini chyba ${r.statusCode}: ${msg ?? r.body}');
+      if (r.statusCode == 429) {
+        throw GeminiException(quotaMessage(useModel, '${msg ?? r.body}'));
+      }
+      if (r.statusCode == 503 || r.statusCode == 500) {
+        throw GeminiException(
+            'Servery Gemini jsou teď přetížené (chyba ${r.statusCode}). Zkoušel jsem to '
+            'opakovaně i se záložními modely (${chain.join(', ')}), ale bez úspěchu. '
+            'Je to dočasné na straně Googlu – zkus to prosím za pár minut znovu.');
+      }
+      throw GeminiException('Gemini chyba ${r.statusCode}: ${msg ?? r.body}'
+          '${lastErr != null ? ' (zkoušené modely: ${chain.join(', ')})' : ''}');
     }
     final cands = decoded['candidates'] as List?;
     if (cands == null || cands.isEmpty) {
