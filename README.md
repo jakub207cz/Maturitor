@@ -23,11 +23,12 @@ Aplikace pro **Android a Windows** (Flutter). Učí jen z tvých zdrojů (PDF, f
    - V aplikaci vyplň URL, klíč, e-mail a heslo a dej *Vytvořit účet*. Na druhém zařízení zadej stejné údaje a dej *Přihlásit*.
 
 ## Instalace
-### Nejjednodušší: sestavení na GitHubu (Android i Windows)
-1. Nahraj tuto složku do nového soukromého repozitáře na GitHubu, například `gh repo create maturitor --private --source . --push`.
-2. Na GitHubu otevři **Actions → Sestavení (Android + Windows)**. Po zhruba 10 minutách stáhni artefakty:
-   - **Maturitor-Android**: soubor `app-release.apk` zkopíruj do telefonu a nainstaluj. Povol instalaci z neznámých zdrojů.
-   - **Maturitor-Windows**: rozbal a spusť `maturitor.exe`.
+### Nejjednodušší: stáhnout hotovou verzi
+Na https://github.com/jakub207cz/maturitor/releases/latest stáhni:
+- **Maturitor.apk** – do telefonu, nainstaluj (povol instalaci z neznámých zdrojů),
+- **Maturitor-Windows.zip** – rozbal a spusť `maturitor.exe`.
+
+Každý push do `main` automaticky sestaví novou verzi (GitHub Actions) a vydá ji jako Release.
 
 ### Windows: sestavení na vlastním PC
 1. Nainstaluj Flutter: https://docs.flutter.dev/get-started/install/windows/desktop.

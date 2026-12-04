@@ -39,3 +39,25 @@ jobs:
         with:
           name: Maturitor-Windows
           path: build/windows/x64/runner/Release/
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Zabalit Windows verzi
+        run: |
+          cd Maturitor-Windows && zip -r ../Maturitor-Windows.zip . && cd ..
+          mv Maturitor-Android/app-release.apk Maturitor.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Maturitor 1.0.${{ github.run_number }}
+          body: |
+            **Android:** stáhni `Maturitor.apk` do telefonu a nainstaluj.
+            **Windows:** stáhni `Maturitor-Windows.zip`, rozbal a spusť `maturitor.exe`.
+          files: |
+            Maturitor.apk
+            Maturitor-Windows.zip
