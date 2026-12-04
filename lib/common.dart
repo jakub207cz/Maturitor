@@ -50,6 +50,7 @@ Future<T?> withProgress<T>(
   try {
     final r = await action();
     if (context.mounted) Navigator.of(context).pop();
+    if (context.mounted) _reportModelFallback(context);
     return r;
   } catch (e) {
     if (context.mounted) {
@@ -57,6 +58,33 @@ Future<T?> withProgress<T>(
       showError(context, e);
     }
     return null;
+  }
+}
+
+/// Když vybraný model (např. Pro) neměl na free tieru kvótu a appka přešla
+/// na Flash, uloží Flash jako model v Nastavení a řekne to uživateli.
+void _reportModelFallback(BuildContext context) {
+  final temp = GeminiClient.lastTempFallback;
+  GeminiClient.lastTempFallback = null;
+  final from = GeminiClient.lastFallbackFrom;
+  if (from == null) {
+    if (temp != null && context.mounted) {
+      showInfo(context,
+          'Model ${temp.$1} byl přetížený, tentokrát jsem použil záložní ${temp.$2}.');
+    }
+    return;
+  }
+  GeminiClient.lastFallbackFrom = null;
+  if (store.settings.model.trim() == from) {
+    store.settings.model = GeminiClient.fallbackModel;
+    store.updateSettings();
+  }
+  if (context.mounted) {
+    showInfo(
+        context,
+        'Model $from nemá s tvým API klíčem bezplatnou kvótu, použil jsem '
+        '${GeminiClient.fallbackModel} a nastavil ho jako výchozí. '
+        '(Předplatné Gemini Plus se na API klíč nevztahuje.)');
   }
 }
 

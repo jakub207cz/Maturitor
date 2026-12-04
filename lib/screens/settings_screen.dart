@@ -221,11 +221,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
             enableSuggestions: false,
             decoration: const InputDecoration(
               labelText: 'Model',
-              helperText: 'Výchozí: gemini-flash-latest (rychlý a levný)',
+              helperText: 'Výchozí: gemini-flash-latest (funguje zdarma)',
               border: OutlineInputBorder(),
             ),
             onChanged: (_) => _saveAi(),
           ),
+          const SizedBox(height: 6),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final (id, label) in const [
+              ('gemini-flash-latest', 'Flash (doporučeno, zdarma)'),
+              ('gemini-3.5-flash-lite', 'Flash-Lite (nejvíc dotazů zdarma)'),
+              ('gemini-3.1-pro', 'Pro (jen se zapnutým billingem)'),
+            ])
+              ChoiceChip(
+                label: Text(label),
+                selected: _model.text.trim() == id,
+                onSelected: (_) {
+                  setState(() => _model.text = id);
+                  _saveAi();
+                },
+              ),
+          ]),
+          const SizedBox(height: 4),
+          Text(
+              'Modely Pro nemají na bezplatném API klíči žádnou kvótu. Předplatné '
+              'Gemini Plus/Pro se na API klíč z AI Studia nevztahuje; pro Pro je '
+              'potřeba zapnout billing v AI Studiu. Když Pro selže na kvótě, appka '
+              'sama přepne na Flash.',
+              style: tt.bodySmall),
           if (_models.isNotEmpty)
             Wrap(spacing: 6, children: [
               for (final m in _models)
