@@ -90,7 +90,7 @@ final _examSchema = _obj({
     'passageId': _str,
     'type': {
       'type': 'STRING',
-      'enum': ['mcq', 'open']
+      'enum': ['mcq', 'open', 'essay']
     },
     'question': _str,
     'options': _arr(_str),
@@ -99,6 +99,8 @@ final _examSchema = _obj({
     'explanation': _str,
     'points': {'type': 'NUMBER'},
     'listening': {'type': 'BOOLEAN'},
+    'page': {'type': 'INTEGER'},
+    'words': _str,
   }, ['number', 'type', 'question', 'answer', 'points'])),
 }, ['title', 'passages', 'items']);
 
@@ -111,6 +113,78 @@ const _examFormat = {
       'čtení s porozuměním (Reading) a jazyková kompetence (Use of English – gramatika a slovní zásoba v kontextu); '
       'zadání i texty anglicky; úlohy uzavřené (A–D, přiřazovací) i otevřené (doplnění slova)',
 };
+
+final _writingSchema = _obj({
+  'tasks': _arr(_obj({
+    'number': _str,
+    'studentText': _str,
+    'wordCount': {'type': 'INTEGER'},
+    'criteria': _arr(_obj({
+      'code': _str,
+      'points': {'type': 'INTEGER'},
+      'comment': _str,
+    })),
+    'feedback': _str,
+    'corrected': _str,
+  })),
+  'summary': _str,
+});
+
+/// Výsledek kontroly písemné práce.
+class WritingEvaluation {
+  final List<WritingTaskEval> tasks;
+  final String summary;
+  WritingEvaluation(this.tasks, this.summary);
+
+  factory WritingEvaluation.fromJson(Map<String, dynamic> j) => WritingEvaluation(
+        [
+          for (final t in (j['tasks'] as List? ?? []))
+            WritingTaskEval.fromJson(Map<String, dynamic>.from(t))
+        ],
+        '${j['summary'] ?? ''}',
+      );
+
+  double get points => tasks.fold(0.0, (a, t) => a + t.points);
+  double get maxPoints => tasks.fold(0.0, (a, t) => a + t.maxPoints);
+  double get percent => maxPoints == 0 ? 0 : points / maxPoints * 100;
+
+  /// Shrnutí pro uložení k testu (Markdown).
+  String toMarkdown() {
+    final b = StringBuffer('$summary\n');
+    for (final t in tasks) {
+      b.writeln('\n**Úloha ${t.number}** – ${t.points.round()}/${t.maxPoints.round()} b., ${t.wordCount} slov');
+      for (final c in t.criteria) {
+        b.writeln('- ${c.$1}: ${c.$2}/3 – ${c.$3}');
+      }
+      b.writeln(t.feedback);
+    }
+    return b.toString();
+  }
+}
+
+class WritingTaskEval {
+  final String number, studentText, feedback, corrected;
+  final int wordCount;
+  final List<(String, int, String)> criteria; // (kód, body 0–3, komentář)
+  WritingTaskEval(this.number, this.studentText, this.wordCount, this.criteria,
+      this.feedback, this.corrected);
+
+  double get points => criteria.fold(0.0, (a, c) => a + c.$2);
+  double get maxPoints => criteria.length * 3.0;
+
+  factory WritingTaskEval.fromJson(Map<String, dynamic> j) => WritingTaskEval(
+        '${j['number'] ?? ''}',
+        '${j['studentText'] ?? ''}',
+        num.tryParse('${j['wordCount']}')?.toInt() ?? 0,
+        [
+          for (final c in (j['criteria'] as List? ?? []))
+            ('${c['code'] ?? ''}', (num.tryParse('${c['points']}')?.toInt() ?? 0).clamp(0, 3),
+                '${c['comment'] ?? ''}')
+        ],
+        '${j['feedback'] ?? ''}',
+        '${j['corrected'] ?? ''}',
+      );
+}
 
 final _evalSchema = _obj({
   'score': {'type': 'NUMBER'},
@@ -289,21 +363,123 @@ class GeminiClient {
     final listening = withListening
         ? 'Poslechové úlohy NEVYNECHÁVEJ: převeď je také, v pořadí jako v testu, a nastav jim "listening": true '
             '(všem ostatním úlohám false). Zadání a instrukce každé poslechové části dej do passages '
-            '(text nahrávky v testu není, ten uslyší). Pokud jsou možnosti obrázky, popiš každý obrázek '
-            'krátce a výstižně slovy jako text možnosti. Do "timeLimitMin" dej časový limit části bez poslechu.'
+            '(text nahrávky v testu není, ten uslyší). Do "timeLimitMin" dej časový limit části bez poslechu.'
         : 'Poslechové úlohy (vyžadují nahrávku) vynech. Do "timeLimitMin" dej časový limit uvedený v testu (bez poslechu).';
     final j = await _json(
       'Přiložené soubory jsou ${_examFormat[format]} – zadání testu, případně klíč správných řešení '
       'nebo komentovaná verze. Převeď VŠECHNY úlohy testu do JSON (v jazyce testu). $_examRules '
       'Pokud soubory obsahují klíč nebo řešení, použij je přesně; jinak urči správnou odpověď sám a do '
       '"explanation" napiš „Řešení určila AI“. $listening '
-      'Do "title" dej název testu (např. „CJL jaro 2025“).',
+      '$_pictureRule Do "title" dej název testu (např. „CJL jaro 2025“).',
       _examSchema,
       files: files,
       temperature: 0.1,
       maxOutputTokens: 65536,
     );
     return _examFromJson(j, 'import');
+  }
+
+  static const _pictureRule =
+      'OBRÁZKY: obrázky NIKDY nepopisuj slovy, student uvidí originální stranu PDF. Když úloha pracuje s obrázky '
+      '(např. výběr obrázku A–D, obrázek jako výchozí text), dej do "options" jen písmena ["A","B","C","D"] '
+      '(podle počtu obrázků) a do "page" pořadové číslo strany v PRVNÍM přiloženém PDF, na které obrázky jsou '
+      '(1 = první strana souboru, nepoužívej číslo vytištěné na stránce). U úloh bez obrázků "page" vynech.';
+
+  static const _writingCriteria =
+      'Hodnoť podle kritérií písemné práce z angličtiny CERMAT (úroveň B1): '
+      '1 Zpracování zadání / obsah (1A splnění bodů zadání, 1B rozsah a relevance), '
+      '2 Organizace a koheze textu (2A členění a forma útvaru, 2B návaznost a spojovací prostředky), '
+      '3 Slovní zásoba a pravopis (3A přesnost, 3B rozsah), 4 Mluvnické prostředky (4A přesnost, 4B rozsah). '
+      'Každé dílčí kritérium 0–3 body. Pokud text nesplňuje minimální rozsah slov nebo je mimo téma, '
+      'je celá úloha 0 bodů (jako u CERMAT).';
+
+  /// Převede zadání písemné práce (PDF) na úlohy typu essay.
+  Future<ExamTest> importWriting(List<(Uint8List, String)> files) async {
+    final j = await _json(
+      'Přiložené PDF je zadání písemné práce z anglického jazyka (maturita CERMAT). Převeď KAŽDOU úlohu '
+      'písemné práce na položku "items" s "type": "essay": do "question" dej celé zadání úlohy anglicky '
+      'doslovně (situace a všechny body, které musí text obsahovat), do "words" požadovaný rozsah slov '
+      '(např. „120–150“), do "points" maximum bodů úlohy, do "answer" krátký vzorový osnovní plán. '
+      'Výchozí texty k úloze (inzerát, e-mail…) dej do "passages" a odkaž přes passageId. $_pictureRule '
+      'Do "title" dej název a do "timeLimitMin" časový limit (obvykle 60).',
+      _examSchema,
+      files: files,
+      temperature: 0.1,
+      maxOutputTokens: 16384,
+    );
+    return _examFromJson(j, 'import')..kind = 'pp';
+  }
+
+  /// Vytvoří cvičné zadání písemné práce ve stylu CERMAT.
+  Future<ExamTest> generateWriting() async {
+    final j = await _json(
+      'Vytvoř cvičné zadání písemné práce z angličtiny ve stylu maturity CERMAT (úroveň B1), 60 minut: '
+      'dvě úlohy typu "essay" – kratší text (např. e-mail, zpráva) v rozsahu 120–150 slov a delší text '
+      '(např. článek, příběh, popis) v rozsahu 200–250 slov. Zadání piš anglicky s konkrétní situací a 3–4 body, '
+      'které musí text obsahovat. Do "words" dej rozsah, do "points" maximum (24 pro každou úlohu), '
+      'do "answer" krátký vzorový plán. Do "title" dej krátký název a do "timeLimitMin" 60.',
+      _examSchema,
+      temperature: 1.0,
+      maxOutputTokens: 8192,
+    );
+    return _examFromJson(j, 'ai')..kind = 'pp';
+  }
+
+  /// Zkontroluje písemnou práci. [answers] = pro každou úlohu text a přílohy (fotky, soubory).
+  Future<WritingEvaluation> evaluateWriting(
+      ExamTest t, List<(String, List<(Uint8List, String)>)> answers) async {
+    final files = <(Uint8List, String)>[];
+    final b = StringBuffer();
+    for (var i = 0; i < t.items.length; i++) {
+      final it = t.items[i];
+      final (text, att) = answers[i];
+      b.writeln('### ÚLOHA ${it.number} (rozsah ${it.words ?? '?'} slov, max ${it.points} b.)');
+      b.writeln('ZADÁNÍ: ${it.question}');
+      final p = t.passageById(it.passageId);
+      if (p != null) b.writeln('VÝCHOZÍ TEXT: ${p.text}');
+      b.writeln('TEXT STUDENTA: ${text.trim().isEmpty ? '(nenapsal, viz přílohy)' : text}');
+      if (att.isNotEmpty) {
+        b.writeln('PŘÍLOHY K TÉTO ÚLOZE: soubory č. ${files.length + 1}–${files.length + att.length} '
+            '(fotka nebo soubor s textem studenta – přečti ho, i ručně psaný).');
+        files.addAll(att);
+      }
+      b.writeln();
+    }
+    final j = await _json(
+      'Jsi zkušený hodnotitel maturitní písemné práce z angličtiny. $_writingCriteria\n\n$b\n'
+      'Pro každou úlohu vrať: "number", "studentText" (přepis textu studenta, u fotek přepiš rukopis), '
+      '"wordCount", "criteria" (8 dílčích kritérií 1A–4B s body 0–3 a krátkým komentářem česky), '
+      '"feedback" (3–6 vět česky: co je dobře, hlavní chyby, jak se zlepšit) a "corrected" (opravená verze '
+      'textu studenta anglicky, zachovej jeho obsah). Do "summary" dej celkové shrnutí česky (2–3 věty).',
+      _writingSchema,
+      files: files,
+      temperature: 0.2,
+      maxOutputTokens: 32768,
+    );
+    return WritingEvaluation.fromJson(j);
+  }
+
+  /// Přepis diktované nahrávky (WAV) na text.
+  Future<String> transcribe(Uint8List audio, String mime, {String language = 'en'}) async {
+    final r = await _generate(
+      contents: [
+        {
+          'role': 'user',
+          'parts': [
+            {
+              'inline_data': {'mime_type': mime, 'data': base64Encode(audio)}
+            },
+            {
+              'text': 'Přesně přepiš, co student nadiktoval (jazyk: ${language == 'en' ? 'angličtina' : 'čeština'}). '
+                  'Vrať jen přepsaný text se správnou interpunkcí, nic neopravuj, nepřekládej ani nekomentuj. '
+                  'Pokud v nahrávce nikdo nemluví, vrať prázdný text.'
+            }
+          ]
+        }
+      ],
+      temperature: 0,
+    );
+    return r.text.trim();
   }
 
   /// Vygeneruje cvičný test ve formátu CERMAT (přednostně z vlastních zdrojů předmětu).

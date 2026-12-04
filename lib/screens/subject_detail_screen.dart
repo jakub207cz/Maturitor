@@ -9,6 +9,7 @@ import '../gemini.dart';
 import '../models.dart';
 import '../planner.dart';
 import 'cermat_screen.dart';
+import 'writing_screen.dart';
 import 'home_screen.dart';
 import 'tutor_screen.dart';
 
@@ -293,7 +294,17 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                   if (mounted) setState(() {});
                 },
                 icon: const Icon(Icons.assignment_outlined),
-                label: Text('Testy CERMAT (${s.tests.length})'),
+                label: Text('Testy CERMAT (${s.tests.where((t) => t.kind != 'pp').length})'),
+              ),
+            if (s.cermat == 'AJ')
+              FilledButton.tonalIcon(
+                onPressed: () async {
+                  await Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => WritingScreen(subject: s)));
+                  if (mounted) setState(() {});
+                },
+                icon: const Icon(Icons.edit_note),
+                label: Text('Písemná práce (${s.tests.where((t) => t.kind == 'pp').length})'),
               ),
           ]),
           if (!canStudy)

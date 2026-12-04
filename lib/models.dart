@@ -439,7 +439,7 @@ class ExamPassage {
 class ExamItem {
   String number;
   String? passageId;
-  String type; // mcq | open
+  String type; // mcq | open | essay
   String question;
   List<String> options;
   int correctIndex;
@@ -449,6 +449,12 @@ class ExamItem {
 
   /// Poslechová úloha (odpovídá se během přehrávání nahrávky).
   bool listening;
+
+  /// Strana PDF zadání s obrázky k úloze (1 = první strana souboru).
+  int? page;
+
+  /// Požadovaný rozsah u písemné práce, např. „120–150“.
+  String? words;
 
   ExamItem({
     required this.number,
@@ -461,6 +467,8 @@ class ExamItem {
     this.explanation = '',
     this.points = 1,
     this.listening = false,
+    this.page,
+    this.words,
   });
 
   Map<String, dynamic> toJson() => {
@@ -474,11 +482,19 @@ class ExamItem {
         'explanation': explanation,
         'points': points,
         if (listening) 'listening': true,
+        'page': ?page,
+        'words': ?words,
       };
 
   factory ExamItem.fromJson(Map<String, dynamic> j) {
     final opts = ((j['options'] ?? []) as List).map((e) => '$e').toList();
-    var type = j['type'] == 'mcq' && opts.length >= 2 ? 'mcq' : 'open';
+    var type = j['type'] == 'essay'
+        ? 'essay'
+        : j['type'] == 'mcq' && opts.length >= 2
+            ? 'mcq'
+            : 'open';
+    final page = num.tryParse('${j['page']}')?.toInt();
+    final words = '${j['words'] ?? ''}'.trim();
     var ci = num.tryParse('${j['correctIndex']}')?.toInt() ?? 0;
     if (ci < 0 || ci >= opts.length) ci = 0;
     final pid = '${j['passageId'] ?? ''}'.trim();
@@ -493,6 +509,8 @@ class ExamItem {
       explanation: '${j['explanation'] ?? ''}',
       points: (num.tryParse('${j['points']}') ?? 1).toDouble().clamp(0.5, 20),
       listening: j['listening'] == true,
+      page: page != null && page > 0 ? page : null,
+      words: words.isEmpty ? null : words,
     );
   }
 }
@@ -506,6 +524,15 @@ class ExamTest {
 
   /// Odkaz na ZIP s nahrávkou poslechu (CERMAT), pokud test poslech má.
   String? audioUrl;
+
+  /// Odkaz na PDF zadání (kvůli originálním obrázkům na jiném zařízení).
+  String? pdfUrl;
+
+  /// 'dt' = didaktický test, 'pp' = písemná práce.
+  String kind;
+
+  /// Poslední hodnocení písemné práce od AI (Markdown).
+  String feedback;
   DateTime createdAt;
   int timeLimitMin;
   List<ExamPassage> passages;
@@ -520,6 +547,9 @@ class ExamTest {
     required this.origin,
     this.catalogId,
     this.audioUrl,
+    this.pdfUrl,
+    this.kind = 'dt',
+    this.feedback = '',
     DateTime? createdAt,
     this.timeLimitMin = 0,
     List<ExamPassage>? passages,
@@ -548,6 +578,9 @@ class ExamTest {
         'origin': origin,
         'catalogId': ?catalogId,
         'audioUrl': ?audioUrl,
+        'pdfUrl': ?pdfUrl,
+        'kind': kind,
+        if (feedback.isNotEmpty) 'feedback': feedback,
         'createdAt': createdAt.toIso8601String(),
         'timeLimitMin': timeLimitMin,
         'passages': passages.map((p) => p.toJson()).toList(),
@@ -561,6 +594,9 @@ class ExamTest {
         origin: j['origin'] ?? 'import',
         catalogId: j['catalogId'],
         audioUrl: j['audioUrl'],
+        pdfUrl: j['pdfUrl'],
+        kind: j['kind'] ?? 'dt',
+        feedback: j['feedback'] ?? '',
         createdAt: DateTime.tryParse(j['createdAt'] ?? '') ?? DateTime.now(),
         timeLimitMin: j['timeLimitMin'] ?? 0,
         passages: ((j['passages'] ?? []) as List)

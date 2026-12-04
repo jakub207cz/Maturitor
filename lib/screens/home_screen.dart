@@ -6,6 +6,7 @@ import '../models.dart';
 import '../planner.dart';
 import 'study_screen.dart';
 import 'subject_detail_screen.dart';
+import 'writing_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final void Function(int tab) onGoTo;
@@ -98,6 +99,17 @@ class HomeScreen extends StatelessWidget {
               text: 'Zadej datum maturity, aby šel plán rozložit až do zkoušky.',
               action: 'Nastavit',
               onTap: () => onGoTo(3),
+            ),
+          if (planner.writingDue != null && planner.writingSubject != null)
+            _HintCard(
+              icon: Icons.edit_note,
+              text: 'Je čas vyzkoušet si písemnou práci z angličtiny '
+                  '(${planner.writingDates.indexOf(planner.writingDue!) + 1}. ze 3 termínů do maturity).',
+              action: 'Psát',
+              onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => WritingScreen(subject: planner.writingSubject!))),
             ),
           const SizedBox(height: 8),
           if (active.isNotEmpty)

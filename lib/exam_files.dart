@@ -74,3 +74,34 @@ class ExamAudio {
     return '${n.padLeft(6, '0')}$name';
   }
 }
+
+/// PDF zadání testu uložené v zařízení (pro originální obrázky a zadání).
+/// Na jiném zařízení se stáhne znovu z [ExamTest.pdfUrl].
+class ExamPdf {
+  static Future<File> _file(ExamTest t) async {
+    final base = await getApplicationSupportDirectory();
+    final d = Directory('${base.path}${Platform.pathSeparator}pdf');
+    await d.create(recursive: true);
+    return File('${d.path}${Platform.pathSeparator}'
+        '${t.id.replaceAll(RegExp(r'[^\w-]'), '_')}.pdf');
+  }
+
+  static Future<void> save(ExamTest t, List<int> bytes) async =>
+      (await _file(t)).writeAsBytes(bytes);
+
+  /// Cesta k PDF; když chybí a test má odkaz, stáhne ho. Jinak null.
+  static Future<String?> ensure(ExamTest t) async {
+    final f = await _file(t);
+    if (await f.exists()) return f.path;
+    if (t.pdfUrl == null) return null;
+    final r = await http.get(Uri.parse(t.pdfUrl!)).timeout(const Duration(minutes: 2));
+    if (r.statusCode >= 300) return null;
+    await f.writeAsBytes(r.bodyBytes);
+    return f.path;
+  }
+
+  static Future<void> delete(ExamTest t) async {
+    final f = await _file(t);
+    if (await f.exists()) await f.delete();
+  }
+}

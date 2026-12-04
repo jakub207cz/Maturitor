@@ -5,9 +5,11 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common.dart';
-import '../exam_audio.dart';
+import '../dictation.dart';
+import '../exam_files.dart';
 import '../models.dart';
 import 'cermat_screen.dart';
+import 'pdf_view.dart';
 
 /// Vypracování testu CERMAT: úvod → (poslech) → úlohy s časomírou → vyhodnocení.
 class ExamScreen extends StatefulWidget {
@@ -28,6 +30,10 @@ class _ExamScreenState extends State<ExamScreen> {
 
   /// Pozice v aktuální části (poslech / zbytek testu).
   int _p = 0;
+
+  /// PDF zadání kvůli originálním obrázkům (null = není / ještě se stahuje).
+  String? _pdfPath;
+  bool _pdfLoading = false;
 
   // poslech
   List<File>? _tracks;
@@ -63,6 +69,17 @@ class _ExamScreenState extends State<ExamScreen> {
   @override
   void initState() {
     super.initState();
+    if (t.items.any((i) => i.page != null)) {
+      _pdfLoading = true;
+      ExamPdf.ensure(t).then((p) => p, onError: (_) => null).then((p) {
+        if (mounted) {
+          setState(() {
+            _pdfPath = p;
+            _pdfLoading = false;
+          });
+        }
+      });
+    }
     if (t.hasListening) {
       ExamAudio.tracks(t).then((v) {
         if (mounted) setState(() => _tracks = v);
@@ -441,6 +458,15 @@ class _ExamScreenState extends State<ExamScreen> {
                   children: [SelectableText(passage.text)],
                 ),
               ),
+            if (it.page != null)
+              _pdfPath != null
+                  ? PdfPagePanel(path: _pdfPath!, page: it.page!)
+                  : Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(_pdfLoading
+                          ? 'Načítám originální obrázky z testu…'
+                          : 'Obrázky z testu nejsou k dispozici (PDF zadání chybí v tomto zařízení).'),
+                    ),
             const SizedBox(height: 8),
             Text('Úloha ${it.number} (${_pts(it.points)})', style: tt.labelLarge),
             const SizedBox(height: 4),
@@ -456,7 +482,9 @@ class _ExamScreenState extends State<ExamScreen> {
                       value: o,
                       title: Text(it.options.length == 2 && it.options[0] == 'ANO'
                           ? it.options[o]
-                          : '${String.fromCharCode(65 + o)})  ${it.options[o]}'),
+                          : it.options[o].trim() == String.fromCharCode(65 + o)
+                              ? 'Obrázek ${it.options[o].trim()}'
+                              : '${String.fromCharCode(65 + o)})  ${it.options[o]}'),
                     ),
                 ]),
               )
@@ -466,8 +494,15 @@ class _ExamScreenState extends State<ExamScreen> {
                 minLines: 2,
                 maxLines: 8,
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                    border: OutlineInputBorder(), hintText: 'Tvoje odpověď…'),
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  hintText: 'Tvoje odpověď… (můžeš i nadiktovat)',
+                  suffixIcon: DictateButton(
+                    controller: _text[_i],
+                    language: widget.subject.cermat == 'AJ' ? 'en' : 'cs',
+                    onChanged: () => setState(() {}),
+                  ),
+                ),
               ),
           ],
         ),

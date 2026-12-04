@@ -363,5 +363,57 @@
    "key": "anglicky-jazyk/intaktni-zaci/IT/IT_klic.pdf",
    "audio": "anglicky-jazyk/intaktni-zaci/IT/AJ_poslech_ilustra%C4%8Dn%C3%AD_test_2016.zip"
   }
+ ],
+ "writing": [
+  {
+   "id": "aj-pp-2020-podzim",
+   "title": "Písemná práce AJ 2020 podzim",
+   "url": "anglicky-jazyk/intaktni-zaci/MZ2020P/MZ2020P_AJ-PP.pdf"
+  },
+  {
+   "id": "aj-pp-2019-podzim",
+   "title": "Písemná práce AJ 2019 podzim",
+   "url": "anglicky-jazyk/intaktni-zaci/MZ2019P/AJ_podzim_2019_PP.pdf"
+  },
+  {
+   "id": "aj-pp-2019-jaro",
+   "title": "Písemná práce AJ 2019 jaro",
+   "url": "testy-zadani-klice/AJ_jaro_2019_PP.pdf"
+  },
+  {
+   "id": "aj-pp-2018-podzim",
+   "title": "Písemná práce AJ 2018 podzim",
+   "url": "anglicky-jazyk/intaktni-zaci/MZ2018P/AJ_podzim_2018_PP.pdf"
+  },
+  {
+   "id": "aj-pp-2018-jaro",
+   "title": "Písemná práce AJ 2018 jaro",
+   "url": "anglicky-jazyk/intaktni-zaci/MZ2018/AJ_jaro_2018_PP.pdf"
+  },
+  {
+   "id": "aj-pp-2017-podzim",
+   "title": "Písemná práce AJ 2017 podzim",
+   "url": "anglicky-jazyk/intaktni-zaci/MZ2017P/AJ_podzim_2017_PP.pdf"
+  },
+  {
+   "id": "aj-pp-2017-jaro",
+   "title": "Písemná práce AJ 2017 jaro",
+   "url": "anglicky-jazyk/intaktni-zaci/MZ2017/AJ_jaro_2017_PP.pdf"
+  },
+  {
+   "id": "aj-pp-2016-podzim",
+   "title": "Písemná práce AJ 2016 podzim",
+   "url": "anglicky-jazyk/intaktni-zaci/MZ2016P/AJ_podzim_2016_PP.pdf"
+  },
+  {
+   "id": "aj-pp-2016-jaro",
+   "title": "Písemná práce AJ 2016 jaro",
+   "url": "anglicky-jazyk/intaktni-zaci/MZ2016/AJ_jaro_2016_PP.pdf"
+  },
+  {
+   "id": "aj-pp-vzorova-zadani",
+   "title": "Písemná práce AJ vzorová zadání",
+   "url": "anglicky-jazyk/intaktni-zaci/Vzorova-zadani/AJ__PP.pdf"
+  }
  ]
 }

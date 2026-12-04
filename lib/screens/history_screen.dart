@@ -73,7 +73,7 @@ class HistoryScreen extends StatelessWidget {
               leading: SubjectAvatar(subj, radius: 14),
               title: Text(
                   '${subj?.name ?? 'Smazaný předmět'}'
-                  '${switch (r.kind) { 'placement' => ' · vstupní test', 'cermat' => ' · test CERMAT', _ => '' }}'),
+                  '${switch (r.kind) { 'placement' => ' · vstupní test', 'cermat' => ' · test CERMAT', 'writing' => ' · písemná práce', _ => '' }}'),
               subtitle: Text(
                   '${DateFormat('d. M. y HH:mm', 'cs_CZ').format(r.startedAt)} · '
                   '${(r.durationSec / 60).toStringAsFixed(1)} min · ${r.questionCount} otázek'),

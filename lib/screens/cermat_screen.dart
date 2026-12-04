@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../cermat_catalog.dart';
 import '../common.dart';
-import '../exam_audio.dart';
+import '../exam_files.dart';
 import '../models.dart';
 import 'exam_screen.dart';
 
@@ -47,15 +47,17 @@ class _CermatScreenState extends State<CermatScreen> {
     if (mounted) setState(() {});
   }
 
-  /// Test z katalogu importovaný dřív bez poslechu, i když nahrávka existuje.
-  bool _missingAudio(CatalogTest c, ExamTest t) => c.audioUrl != null && t.audioUrl == null;
+  /// Test z katalogu importovaný starší verzí appky (bez poslechu nebo originálních obrázků).
+  bool _outdated(CatalogTest c, ExamTest t) =>
+      (c.audioUrl != null && t.audioUrl == null) || t.pdfUrl == null;
+  List<ExamTest> get _mine => s.tests.where((t) => t.kind != 'pp').toList();
 
   Future<void> _importCatalog(CatalogTest c) async {
     final existing = _imported(c);
     if (existing != null) {
-      if (!_missingAudio(c, existing)) return _openTest(existing);
-      if (!await confirm(context, 'Importovat znovu s poslechem?',
-          body: 'Tento test máš bez poslechové části. Nový import ho nahradí '
+      if (!_outdated(c, existing)) return _openTest(existing);
+      if (!await confirm(context, 'Importovat znovu?',
+          body: 'Tento test je ze starší verze appky (bez poslechu nebo originálních obrázků). Nový import ho nahradí '
               '(předchozí výsledky zůstanou v historii).',
           ok: 'Importovat')) {
         return _openTest(existing);
@@ -71,11 +73,13 @@ class _CermatScreenState extends State<CermatScreen> {
         () async {
       final zip = audio == null ? null : ExamAudio.fetchZip(audio.toString())
         ?..ignore(); // chyba se ozve až při await níže
-      final t = await gemini.importExam(format, await CermatCatalog.download(c),
-          withListening: audio != null);
+      final files = await CermatCatalog.download(c);
+      final t = await gemini.importExam(format, files, withListening: audio != null);
       t
         ..title = c.title
-        ..catalogId = c.id;
+        ..catalogId = c.id
+        ..pdfUrl = c.testUrl.toString();
+      await ExamPdf.save(t, files.first.$1);
       if (zip != null) {
         t.audioUrl = audio.toString();
         await ExamAudio.saveZip(t, await zip);
@@ -86,6 +90,7 @@ class _CermatScreenState extends State<CermatScreen> {
     if (existing != null) {
       s.removeTest(existing);
       ExamAudio.delete(existing);
+      ExamPdf.delete(existing);
     }
     _added(t);
   }
@@ -121,9 +126,11 @@ class _CermatScreenState extends State<CermatScreen> {
     }
     if (!mounted) return;
     _added(await withProgress(
-        context,
-        'AI převádí test na interaktivní úlohy… (může trvat 1–3 minuty)',
-        () => gemini.importExam(format, data)));
+        context, 'AI převádí test na interaktivní úlohy… (může trvat 1–3 minuty)', () async {
+      final t = await gemini.importExam(format, data);
+      await ExamPdf.save(t, data.first.$1);
+      return t;
+    }));
   }
 
   Future<void> _importUrl() async {
@@ -157,7 +164,10 @@ class _CermatScreenState extends State<CermatScreen> {
     _added(await withProgress(context, 'Stahuji test a převádím ho na úlohy…', () async {
       final r = await http.get(uri).timeout(const Duration(minutes: 1));
       if (r.statusCode >= 300) throw Exception('Stažení selhalo (${r.statusCode}).');
-      return gemini.importExam(format, [(r.bodyBytes, 'application/pdf')]);
+      final t = await gemini.importExam(format, [(r.bodyBytes, 'application/pdf')]);
+      t.pdfUrl = uri.toString();
+      await ExamPdf.save(t, r.bodyBytes);
+      return t;
     }));
   }
 
@@ -206,13 +216,13 @@ class _CermatScreenState extends State<CermatScreen> {
             ),
           ]),
           const SizedBox(height: 20),
-          Text('Moje testy (${s.tests.length})', style: tt.titleMedium),
-          if (s.tests.isEmpty)
+          Text('Moje testy (${_mine.length})', style: tt.titleMedium),
+          if (_mine.isEmpty)
             const Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text('Zatím žádné testy. Vyber si test z minulých let níže, nebo si nech vygenerovat cvičný.'),
             ),
-          for (final t in s.tests)
+          for (final t in _mine)
             Card(
               child: ListTile(
                 leading: Icon(t.origin == 'ai' ? Icons.auto_awesome : Icons.description),
@@ -230,6 +240,7 @@ class _CermatScreenState extends State<CermatScreen> {
                         await confirm(context, 'Smazat test „${t.title}“?', ok: 'Smazat')) {
                       s.removeTest(t);
                       ExamAudio.delete(t);
+                      ExamPdf.delete(t);
                       store.updateSubject(s);
                       setState(() {});
                     }
@@ -272,8 +283,8 @@ class _CermatScreenState extends State<CermatScreen> {
                       title: Text(c.title),
                       subtitle: done == null
                           ? (c.audioUrl == null ? null : const Text('včetně poslechu'))
-                          : _missingAudio(c, done)
-                          ? const Text('Bez poslechu – klepni pro nový import s nahrávkou')
+                          : _outdated(c, done)
+                          ? const Text('Starší import – klepni pro nový s poslechem a obrázky')
                           : Text(done.results.isEmpty
                               ? 'Importováno, zatím bez pokusu'
                               : 'Nejlepší výsledek ${done.results.reduce((a, b) => a > b ? a : b).round()} %'),

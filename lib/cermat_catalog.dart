@@ -18,46 +18,63 @@ class CatalogTest {
       [this.audioUrl]);
 }
 
+/// Zadání písemné práce z angličtiny (PDF z CERMAT).
+class CatalogWriting {
+  final String id, title;
+  final Uri url;
+  const CatalogWriting(this.id, this.title, this.url);
+}
+
 /// Seznam testů z minulých let. Přibalený v aplikaci (assets/cermat_catalog.json)
 /// a při otevření se zkusí stáhnout novější verze z GitHubu, aby šlo přidat
 /// nové termíny bez vydání nové verze aplikace.
 class CermatCatalog {
   static const _remote =
       'https://raw.githubusercontent.com/jakub207cz/Maturitor/main/assets/cermat_catalog.json';
-  static List<CatalogTest>? _cache;
+  static (List<CatalogTest>, List<CatalogWriting>)? _cache;
 
-  static Future<List<CatalogTest>> load() async {
+  static Future<List<CatalogTest>> load() async => (await _load()).$1;
+  static Future<List<CatalogWriting>> writings() async => (await _load()).$2;
+
+  static Future<(List<CatalogTest>, List<CatalogWriting>)> _load() async {
     if (_cache != null) return _cache!;
-    List<CatalogTest>? list;
+    (List<CatalogTest>, List<CatalogWriting>)? list;
     try {
       final r = await http.get(Uri.parse(_remote)).timeout(const Duration(seconds: 6));
-      if (r.statusCode == 200) list = parse(utf8.decode(r.bodyBytes));
+      if (r.statusCode == 200) list = parseAll(utf8.decode(r.bodyBytes));
     } catch (_) {}
-    list ??= parse(await rootBundle.loadString('assets/cermat_catalog.json'));
+    list ??= parseAll(await rootBundle.loadString('assets/cermat_catalog.json'));
     return _cache = list;
   }
 
-  static List<CatalogTest> parse(String json) {
+  static List<CatalogTest> parse(String json) => parseAll(json).$1;
+
+  static (List<CatalogTest>, List<CatalogWriting>) parseAll(String json) {
     final j = jsonDecode(json) as Map<String, dynamic>;
     final base = Uri.parse(j['base'] as String);
-    return [
+    final tests = [
       for (final t in j['tests'] as List)
         CatalogTest(t['id'], t['format'], t['title'], base.resolve(t['test']),
             base.resolve(t['key']), t['audio'] == null ? null : base.resolve(t['audio'])),
     ];
+    final writing = [
+      for (final w in (j['writing'] as List? ?? []))
+        CatalogWriting(w['id'], w['title'], base.resolve(w['url'])),
+    ];
+    return (tests, writing);
+  }
+
+  static Future<Uint8List> fetchPdf(Uri u) async {
+    final r = await http.get(u).timeout(const Duration(minutes: 1));
+    if (r.statusCode >= 300) {
+      throw Exception('CERMAT soubor nevrátil (${r.statusCode}). Zkus to později.');
+    }
+    return r.bodyBytes;
   }
 
   /// Stáhne zadání a klíč jako PDF pro import přes Gemini.
   static Future<List<(Uint8List, String)>> download(CatalogTest t) async {
-    Future<Uint8List> get(Uri u) async {
-      final r = await http.get(u).timeout(const Duration(minutes: 1));
-      if (r.statusCode >= 300) {
-        throw Exception('CERMAT soubor nevrátil (${r.statusCode}). Zkus to později.');
-      }
-      return r.bodyBytes;
-    }
-
-    final files = await Future.wait([get(t.testUrl), get(t.keyUrl)]);
+    final files = await Future.wait([fetchPdf(t.testUrl), fetchPdf(t.keyUrl)]);
     return [for (final f in files) (f, 'application/pdf')];
   }
 }

@@ -100,6 +100,22 @@ class Reminders {
           );
         }
       }
+      // písemná práce z angličtiny: 3× do maturity
+      final dates = planner.writingDates;
+      for (var k = 0; k < dates.length; k++) {
+        final d = dates[k];
+        final when = tz.TZDateTime(
+            tz.local, d.year, d.month, d.day, s.reminderHour, s.reminderMinute);
+        if (!when.isAfter(now)) continue;
+        await _plugin.zonedSchedule(
+          id: 3000 + k,
+          title: 'Vyzkoušej si písemnou práci z angličtiny ✍️',
+          body: '${k + 1}. ze 3 termínů do maturity. Zadání najdeš v Angličtině → Písemná práce.',
+          scheduledDate: when,
+          notificationDetails: _details,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        );
+      }
     } catch (e) {
       debugPrint('Plánování notifikací selhalo: $e');
     }

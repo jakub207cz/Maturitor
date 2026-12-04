@@ -4,6 +4,8 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:pdfrx/pdfrx.dart';
+
 import 'notifications.dart';
 import 'screens/history_screen.dart';
 import 'screens/home_screen.dart';
@@ -17,6 +19,11 @@ Future<void> main() async {
   Intl.defaultLocale = 'cs_CZ';
   await initializeDateFormatting('cs_CZ');
   store = await AppStore.load();
+  try {
+    await pdfrxFlutterInitialize();
+  } catch (e) {
+    debugPrint('PDF knihovna: $e');
+  }
   runApp(const MaturitorApp());
   // na pozadí: notifikace a synchronizace, pak jedno naplánování připomínek
   Future.wait([Reminders.init(), store.syncNow()])

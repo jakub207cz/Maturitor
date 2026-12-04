@@ -166,4 +166,46 @@ class Planner {
     }
     return est.clamp(1.0, 10.0);
   }
+
+  // ---------- Písemná práce z angličtiny ----------
+
+  /// Předmět s písemnou prací (angličtina s testy CERMAT AJ).
+  Subject? get writingSubject {
+    for (final s in store.subjects) {
+      if (s.cermat == 'AJ') return s;
+    }
+    return null;
+  }
+
+  /// Tři termíny na vyzkoušení písemné práce, rovnoměrně od začátku používání do maturity.
+  List<DateTime> get writingDates {
+    final exam = store.settings.examDate;
+    if (exam == null || writingSubject == null) return [];
+    final start = dateOnly(store.createdAt);
+    final span = daysBetween(start, dateOnly(exam));
+    if (span < 8) return [];
+    return [for (var k = 1; k <= 3; k++) addDays(start, (span * k / 4).round())];
+  }
+
+  DateTime? get lastWritingAt {
+    DateTime? last;
+    for (final r in store.sessions) {
+      if (r.kind == 'writing' && (last == null || r.startedAt.isAfter(last))) {
+        last = r.startedAt;
+      }
+    }
+    return last;
+  }
+
+  /// Termín písemné práce, který už nastal a ještě nebyl splněn
+  /// (pokus do 7 dní před termínem se počítá), jinak null.
+  DateTime? get writingDue {
+    final today = dateOnly(DateTime.now());
+    final past = writingDates.where((d) => !d.isAfter(today)).toList();
+    if (past.isEmpty) return null;
+    final d = past.last;
+    final last = lastWritingAt;
+    if (last != null && !last.isBefore(addDays(d, -7))) return null;
+    return d;
+  }
 }
