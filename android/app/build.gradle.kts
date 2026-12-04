@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "cz.maturitor.maturitor"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
