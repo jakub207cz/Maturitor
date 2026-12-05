@@ -52,7 +52,7 @@ void main() {
     expect(find.text('Heslo'), findsOneWidget);
     expect(find.text('Supabase Project URL'), findsNothing);
     expect(find.text('Gemini API klíč'), findsNothing);
-    expect(find.text('Server: abc.supabase.co'), findsOneWidget);
+    expect(find.text('Jiný server (teď abc.supabase.co)'), findsOneWidget);
 
     await t.tap(find.text('Registrace'));
     await t.pumpAndSettle();
@@ -62,9 +62,13 @@ void main() {
     expect(find.text('Heslo znovu'), findsOneWidget);
   });
 
-  testWidgets('bez známého serveru ukáže přihlášení pole serveru', (t) async {
+  testWidgets('přihlášení i bez známého serveru chce jen e-mail a heslo',
+      (t) async {
     store = AppStore();
     await t.pumpWidget(const MaterialApp(home: AuthScreen()));
+    expect(find.text('Supabase Project URL'), findsNothing);
+    await t.tap(find.text('Jiný server'));
+    await t.pumpAndSettle();
     expect(find.text('Supabase Project URL'), findsOneWidget);
     expect(find.text('Gemini API klíč'), findsNothing);
   });

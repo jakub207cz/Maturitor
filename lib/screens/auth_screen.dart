@@ -16,7 +16,7 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   bool _register = false;
-  late bool _editServer = !store.sync.hasServer;
+  bool _editServer = false;
   bool _showPassword = false;
 
   late final _email = TextEditingController(text: store.sync.email);
@@ -42,6 +42,13 @@ class _AuthScreenState extends State<AuthScreen> {
     final key = _serverFields ? SyncConfig.cleanKey(_anon.text) : store.sync.anonKey;
     final gemini = SyncConfig.cleanKey(_gemini.text);
 
+    if (!_serverFields && !store.sync.hasServer) {
+      showError(
+          context,
+          'Tahle verze nemá zabudovaný server a na zařízení zatím žádný není. '
+          'Zaregistruj se, nebo dole klepni na „Jiný server“.');
+      return;
+    }
     final problem = (RegExp(r'^\S+@\S+\.\S+$').hasMatch(email)
             ? null
             : 'Zadej platný e-mail.') ??
@@ -188,19 +195,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                     ],
                     const SizedBox(height: 12),
-                    if (!_serverFields)
-                      Row(children: [
-                        Icon(Icons.cloud_outlined, size: 18, color: cs.outline),
-                        const SizedBox(width: 6),
-                        Expanded(
-                            child: Text('Server: $host',
-                                style: tt.bodySmall,
-                                overflow: TextOverflow.ellipsis)),
-                        TextButton(
-                            onPressed: () => setState(() => _editServer = true),
-                            child: const Text('Změnit')),
-                      ])
-                    else ..._serverSection(tt, cs),
+                    if (_serverFields) ..._serverSection(tt, cs),
                     const SizedBox(height: 16),
                     FilledButton(
                       onPressed: _submit,
@@ -208,13 +203,18 @@ class _AuthScreenState extends State<AuthScreen> {
                           padding: const EdgeInsets.symmetric(vertical: 16)),
                       child: Text(_register ? 'Vytvořit účet' : 'Přihlásit'),
                     ),
-                    if (!_register && !store.sync.hasServer) ...[
+                    if (!_register) ...[
                       const SizedBox(height: 8),
-                      Text(
-                          'Poprvé tady? Přepni na Registraci: zadáš tam jednou '
-                          'údaje k Supabase a Gemini klíč.',
-                          textAlign: TextAlign.center,
-                          style: tt.bodySmall),
+                      TextButton(
+                        onPressed: () =>
+                            setState(() => _editServer = !_editServer),
+                        child: Text(
+                          _editServer
+                              ? 'Použít ${store.sync.hasServer ? host : 'výchozí server'}'
+                              : 'Jiný server${store.sync.hasServer ? ' (teď $host)' : ''}',
+                          style: tt.bodySmall,
+                        ),
+                      ),
                     ],
                   ],
                 ),
