@@ -29,11 +29,12 @@ Použít ji ale může **kdokoliv**: v aplikaci si přidáš vlastní předmět,
 
 ## Instalace
 ### Nejjednodušší: stáhnout hotovou verzi
-Na https://github.com/jakub207cz/maturitor/releases/latest stáhni:
-- **Maturitor.apk** – do telefonu, nainstaluj (povol instalaci z neznámých zdrojů),
-- **Maturitor-Windows.zip** – rozbal a spusť `maturitor.exe`.
+Přímé odkazy na poslední verzi (stáhne se rovnou soubor, žádný zip):
+- **Android:** [Maturitor.apk](https://github.com/jakub207cz/maturitor/releases/latest/download/Maturitor.apk) – otevři v telefonu a nainstaluj (povol instalaci z neznámých zdrojů).
+- **Windows:** [Maturitor-Setup.exe](https://github.com/jakub207cz/maturitor/releases/latest/download/Maturitor-Setup.exe) – spusť a projdi instalací. Instaluje se jen pro tebe, bez práv správce, a vytvoří zástupce v nabídce Start. Windows SmartScreen může varovat, protože instalátor není podepsaný: klikni na *Další informace* → *Přesto spustit*.
+- Bez instalace: [Maturitor-Windows-portable.zip](https://github.com/jakub207cz/maturitor/releases/latest/download/Maturitor-Windows-portable.zip) – rozbal a spusť `maturitor.exe`.
 
-Každý push do `main` automaticky sestaví novou verzi (GitHub Actions) a vydá ji jako Release.
+Všechny verze najdeš na https://github.com/jakub207cz/maturitor/releases. Každý push do `main` automaticky sestaví novou verzi (GitHub Actions) a vydá ji jako Release. Na stránce konkrétního běhu v záložce Actions jsou soubory taky ke stažení přímo (APK a EXE, ne zip).
 
 ### Windows: sestavení na vlastním PC
 1. Nainstaluj Flutter: https://docs.flutter.dev/get-started/install/windows/desktop.

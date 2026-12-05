@@ -20,10 +20,12 @@ jobs:
           flutter-version: 3.50.1
       - run: flutter pub get
       - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
+      - run: cp build/app/outputs/flutter-apk/app-release.apk Maturitor.apk
+      # archive: false = na stránce běhu se stáhne přímo .apk, ne zip
+      - uses: actions/upload-artifact@v7
         with:
-          name: Maturitor-Android
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: Maturitor.apk
+          archive: false
 
   windows:
     runs-on: windows-latest
@@ -35,29 +37,55 @@ jobs:
           flutter-version: 3.50.1
       - run: flutter pub get
       - run: flutter build windows --release
-      - uses: actions/upload-artifact@v4
+      - name: Přibalit runtime Visual C++ (appka pak běží i bez instalace VC++ Redistributable)
+        shell: pwsh
+        run: |
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            Copy-Item "$env:WINDIR\System32\$dll" build\windows\x64\runner\Release\
+          }
+      - name: Nainstalovat Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Sestavit instalátor Maturitor-Setup.exe
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe nenalezen' }
+          & $iscc.FullName "/DAppVersion=1.0.${{ github.run_number }}" "/DSourceDir=$PWD\build\windows\x64\runner\Release" installer\maturitor.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC selhal ($LASTEXITCODE)" }
+      - name: Přenosná verze (zip, bez instalace)
+        shell: pwsh
+        run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath dist\Maturitor-Windows-portable.zip
+      - uses: actions/upload-artifact@v7
         with:
-          name: Maturitor-Windows
-          path: build/windows/x64/runner/Release/
+          path: dist/Maturitor-Setup.exe
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/Maturitor-Windows-portable.zip
+          archive: false
 
   release:
     needs: [android, windows]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
-      - name: Zabalit Windows verzi
-        run: |
-          cd Maturitor-Windows && zip -r ../Maturitor-Windows.zip . && cd ..
-          mv Maturitor-Android/app-release.apk Maturitor.apk
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: ls -la dist
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Maturitor 1.0.${{ github.run_number }}
+          make_latest: true
           body: |
             **Android:** stáhni `Maturitor.apk` do telefonu a nainstaluj.
-            **Windows:** stáhni `Maturitor-Windows.zip`, rozbal a spusť `maturitor.exe`.
+            **Windows:** stáhni `Maturitor-Setup.exe` a spusť ho (instaluje se jen pro tebe, bez práv správce). Kdo nechce instalovat, může použít `Maturitor-Windows-portable.zip`.
           files: |
-            Maturitor.apk
-            Maturitor-Windows.zip
+            dist/Maturitor.apk
+            dist/Maturitor-Setup.exe
+            dist/Maturitor-Windows-portable.zip
