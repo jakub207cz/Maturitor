@@ -76,6 +76,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+          # jinak by se portable zip rozbalil a do Releasu by se nedostal
+          skip-decompress: true
       - run: ls -la dist
       - uses: softprops/action-gh-release@v2
         with:
