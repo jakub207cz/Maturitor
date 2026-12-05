@@ -37,6 +37,9 @@ class SyncConfig {
 
   bool get isLoggedIn => url.isNotEmpty && refreshToken.isNotEmpty;
 
+  /// Je známý server (adresa + klíč), takže stačí e-mail a heslo.
+  bool get hasServer => url.isNotEmpty && anonKey.isNotEmpty;
+
   String get baseUrl => normalizeUrl(url);
 
   /// Opraví URL zadanou na mobilu: odstraní mezery, čárky z automatických
@@ -116,6 +119,30 @@ class SyncException implements Exception {
   String toString() => message;
 }
 
+/// Účet vznikl, ale Supabase vyžaduje potvrzení e-mailu před přihlášením.
+class EmailConfirmationNeeded extends SyncException {
+  EmailConfirmationNeeded()
+      : super('Účet vytvořen. Potvrď e-mail (odkaz v e-mailu) a pak se přihlas.');
+}
+
+/// Srozumitelné české hlášky pro nejčastější chyby Supabase Auth.
+String _authError(String raw) {
+  final l = raw.toLowerCase();
+  if (l.contains('invalid login credentials')) return 'Špatný e-mail nebo heslo.';
+  if (l.contains('email not confirmed')) {
+    return 'E-mail ještě není potvrzený. Klikni na odkaz v e-mailu od Supabase.';
+  }
+  if (l.contains('already registered') || l.contains('already exists')) {
+    return 'Účet s tímto e-mailem už existuje. Přihlas se.';
+  }
+  if (l.contains('invalid api key') || l.contains('no api key')) {
+    return 'Neplatný Supabase anon / publishable klíč.';
+  }
+  if (l.contains('password should be')) return 'Heslo je moc slabé (min. 6 znaků).';
+  if (l.contains('rate limit')) return 'Moc pokusů. Zkus to za pár minut.';
+  return raw;
+}
+
 /// Jednoduchý klient pro Supabase REST (Auth + PostgREST) bez SDK.
 class SyncClient {
   final SyncConfig c;
@@ -129,13 +156,10 @@ class SyncClient {
   void _applySession(http.Response r) {
     final j = jsonDecode(r.body);
     if (r.statusCode >= 300) {
-      throw SyncException(
-          j['error_description'] ?? j['msg'] ?? j['message'] ?? r.body);
+      throw SyncException(_authError(
+          '${j['error_description'] ?? j['msg'] ?? j['message'] ?? r.body}'));
     }
-    if (j['access_token'] == null) {
-      throw SyncException(
-          'Účet vytvořen. Potvrď e-mail (odkaz v e-mailu) a pak se přihlas.');
-    }
+    if (j['access_token'] == null) throw EmailConfirmationNeeded();
     c.accessToken = j['access_token'];
     c.refreshToken = j['refresh_token'];
     c.userId = j['user']?['id'] ?? c.userId;

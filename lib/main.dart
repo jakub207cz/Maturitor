@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import 'notifications.dart';
+import 'screens/auth_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/settings_screen.dart';
@@ -51,7 +52,12 @@ class MaturitorApp extends StatelessWidget {
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
-      home: const RootShell(),
+      // bez přihlášení jen obrazovka přihlášení / registrace
+      home: ListenableBuilder(
+        listenable: store,
+        builder: (_, _) =>
+            store.sync.isLoggedIn ? const RootShell() : const AuthScreen(),
+      ),
     );
   }
 }
