@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
 import 'notifications.dart';
+import 'secure_vault.dart';
 import 'sync.dart';
 
 /// Výchozí předměty v pořadí zobrazení: (id, název, barva, formát CERMAT).
@@ -53,6 +54,7 @@ class AppStore extends ChangeNotifier {
 
   late File _file;
   late File _deviceFile;
+  SecureVault? _vault;
   Timer? _saveTimer;
   Timer? _syncTimer;
   Future<void> _writeChain = Future.value();
@@ -64,6 +66,8 @@ class AppStore extends ChangeNotifier {
     s._file = File('${dir.path}${Platform.pathSeparator}maturitor_data.json');
     s._deviceFile =
         File('${dir.path}${Platform.pathSeparator}maturitor_device.json');
+    s._vault = SecureVault(
+        File('${dir.path}${Platform.pathSeparator}maturitor_vault.json'));
     if (await s._file.exists()) {
       try {
         s._fromJson(jsonDecode(await s._file.readAsString()));
@@ -75,19 +79,78 @@ class AppStore extends ChangeNotifier {
       s.dataVersion = _currentVersion;
     }
     s._migrate();
-    if (await s._deviceFile.exists()) {
-      try {
-        s.sync = SyncConfig.fromJson(
-            jsonDecode(await s._deviceFile.readAsString()));
-      } catch (_) {}
-    }
+    await s._loadSecrets();
     return s;
   }
 
-  Map<String, dynamic> toJson() => {
+  static const _syncFields = [
+    'url', 'anonKey', 'email', 'accessToken', 'refreshToken', 'userId',
+    'tokenExpires',
+  ];
+
+  /// Načte přihlášení a Gemini klíč z bezpečného úložiště. Starší verze je
+  /// měly v čitelných souborech: přesunou se a z disku se smažou.
+  Future<void> _loadSecrets() async {
+    final v = _vault!;
+    if (await _deviceFile.exists()) {
+      try {
+        sync = SyncConfig.fromJson(jsonDecode(await _deviceFile.readAsString()));
+        await saveDevice(notify: false);
+        await _deviceFile.delete();
+      } catch (e) {
+        debugPrint('Migrace přihlášení: $e');
+      }
+    } else {
+      final j = <String, dynamic>{};
+      for (final f in _syncFields) {
+        final val = await v.read('sync.$f');
+        if (val.isNotEmpty) j[f] = val;
+      }
+      sync = SyncConfig.fromJson(j);
+    }
+    sync.applyDefaults();
+
+    final storedKey = await v.read('gemini');
+    if (storedKey.isNotEmpty) {
+      settings.apiKey = storedKey;
+    } else if (settings.apiKey.isNotEmpty) {
+      // starší verze: klíč byl v maturitor_data.json → přesunout
+      await v.write('gemini', settings.apiKey);
+      await _writeNow();
+    }
+  }
+
+  /// Nastaví Gemini API klíč (bezpečné úložiště + synchronizace k účtu).
+  /// [touch] = false: klíč se nepovažuje za novější nastavení než to v účtu.
+  Future<void> setApiKey(String key, {bool touch = true}) async {
+    final k = SyncConfig.cleanKey(key);
+    if (k == settings.apiKey) return;
+    settings.apiKey = k;
+    await _vault?.write('gemini', k);
+    if (touch) {
+      updateSettings();
+    } else {
+      save(syncSoon: false);
+    }
+  }
+
+  /// Odhlásí uživatele na tomto zařízení (server zůstane zapamatovaný).
+  Future<void> logout() async {
+    _syncTimer?.cancel();
+    sync.logout();
+    syncStatus = '';
+    await saveDevice();
+  }
+
+  /// [forFile] = lokální soubor: bez Gemini klíče (ten je v bezpečném
+  /// úložišti). Do synchronizace (chráněné RLS) klíč jde, aby ho dostalo
+  /// i další zařízení po přihlášení.
+  Map<String, dynamic> toJson({bool forFile = false}) => {
         'version': dataVersion,
         'createdAt': createdAt.toIso8601String(),
-        'settings': settings.toJson(),
+        'settings': forFile
+            ? (settings.toJson()..remove('apiKey'))
+            : settings.toJson(),
         'subjects': subjects.map((s) => s.toJson()).toList(),
         'sessions': sessions.map((s) => s.toJson()).toList(),
         'deletedSubjectIds': deletedSubjectIds.toList(),
@@ -150,7 +213,7 @@ class AppStore extends ChangeNotifier {
 
   /// Zápisy jdou za sebou (nikdy dva současně do stejného dočasného souboru).
   Future<void> _writeNow() {
-    final data = jsonEncode(toJson());
+    final data = jsonEncode(toJson(forFile: true));
     _writeChain = _writeChain.then((_) async {
       try {
         final tmp = File('${_file.path}.tmp');
@@ -163,9 +226,16 @@ class AppStore extends ChangeNotifier {
     return _writeChain;
   }
 
-  Future<void> saveDevice() async {
-    await _deviceFile.writeAsString(jsonEncode(sync.toJson()));
-    notifyListeners();
+  /// Uloží přihlášení (tokeny, server) do bezpečného úložiště.
+  Future<void> saveDevice({bool notify = true}) async {
+    final v = _vault;
+    if (v != null) {
+      final j = sync.toJson();
+      for (final f in _syncFields) {
+        await v.write('sync.$f', '${j[f] ?? ''}');
+      }
+    }
+    if (notify) notifyListeners();
   }
 
   // ---------- Předměty ----------
@@ -244,8 +314,13 @@ class AppStore extends ChangeNotifier {
     final other = AppStore().._fromJson(j);
 
     if (other.settings.updatedAt.isAfter(settings.updatedAt)) {
+      final localKey = settings.apiKey;
       settings = other.settings;
+      if (settings.apiKey.isEmpty) settings.apiKey = localKey;
+    } else if (settings.apiKey.isEmpty && other.settings.apiKey.isNotEmpty) {
+      settings.apiKey = other.settings.apiKey; // nové zařízení: klíč z účtu
     }
+    if (settings.apiKey.isNotEmpty) _vault?.write('gemini', settings.apiKey);
     if (other.createdAt.isBefore(createdAt)) createdAt = other.createdAt;
     other._migrate();
 

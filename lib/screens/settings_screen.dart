@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,7 +5,6 @@ import '../common.dart';
 import '../gemini.dart';
 import '../models.dart';
 import '../notifications.dart';
-import '../sync.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -18,23 +16,19 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late final _key = TextEditingController(text: store.settings.apiKey);
   late final _model = TextEditingController(text: store.settings.model);
-  late final _url = TextEditingController(text: store.sync.url);
-  late final _anon = TextEditingController(text: store.sync.anonKey);
-  late final _email = TextEditingController(text: store.sync.email);
-  final _password = TextEditingController();
   bool _showKey = false;
   List<String> _models = [];
 
   @override
   void dispose() {
-    for (final c in [_key, _model, _url, _anon, _email, _password]) {
+    for (final c in [_key, _model]) {
       c.dispose();
     }
     super.dispose();
   }
 
   void _saveAi() {
-    store.settings.apiKey = SyncConfig.cleanKey(_key.text);
+    store.setApiKey(_key.text);
     store.settings.model =
         _model.text.trim().isEmpty ? 'gemini-flash-latest' : _model.text.trim();
     store.updateSettings();
@@ -53,48 +47,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     store.updateSettings();
     Reminders.reschedule(store);
     setState(() {});
-  }
-
-  Future<void> _auth(bool signUp) async {
-    final url = SyncConfig.normalizeUrl(_url.text);
-    final key = SyncConfig.cleanKey(_anon.text);
-    final email = _email.text.trim();
-    final problem = SyncConfig.validate(url, key) ??
-        (RegExp(r'^\S+@\S+\.\S+$').hasMatch(email) ? null : 'Zadej platný e-mail.') ??
-        (_password.text.length < 6 ? 'Heslo musí mít aspoň 6 znaků.' : null);
-    if (problem != null) {
-      showError(context, problem);
-      return;
-    }
-    // ukázat opravené hodnoty, ať uživatel vidí, co se použije
-    _url.text = url;
-    _anon.text = key;
-    store.sync
-      ..url = url
-      ..anonKey = key;
-    final client = SyncClient(store.sync);
-    final ok = await withProgress(context, 'Přihlašuji…', () async {
-      try {
-        await client.authenticate(email, _password.text, signUp: signUp);
-      } on SyncException {
-        rethrow;
-      } catch (e) {
-        throw SyncException(friendlyNetworkError(e));
-      }
-      return true;
-    });
-    await store.saveDevice();
-    if (ok == true && mounted) {
-      _password.clear();
-      final err = await withProgress(context, 'Synchronizuji…', () => store.syncNow());
-      if (mounted) {
-        showInfo(context, err == null ? 'Přihlášeno a synchronizováno ✅' : 'Chyba: $err');
-        setState(() {
-          _key.text = store.settings.apiKey;
-          _model.text = store.settings.model;
-        });
-      }
-    }
   }
 
   @override
@@ -196,8 +148,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Divider(height: 32),
           Text('AI (Google Gemini)', style: tt.titleMedium),
           const Text(
-              'Klíč získáš zdarma na aistudio.google.com/apikey. Ukládá se jen u tebe '
-              '(a do tvé synchronizace).'),
+              'Klíč získáš zdarma na aistudio.google.com/apikey. Na zařízení je '
+              'v bezpečném úložišti a synchronizuje se k tvému účtu.'),
           const SizedBox(height: 8),
           TextField(
             controller: _key,
@@ -273,90 +225,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // ---------- Synchronizace ----------
           const Divider(height: 32),
           Text('Synchronizace Windows ↔ Android', style: tt.titleMedium),
-          if (store.sync.isLoggedIn) ...[
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.cloud_done_outlined),
-              title: Text('Přihlášen: ${store.sync.email}'),
-              subtitle: Text(store.syncStatus),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.cloud_done_outlined),
+            title: Text('Přihlášen: ${store.sync.email}'),
+            subtitle: Text([
+              'Server: ${Uri.tryParse(store.sync.url)?.host ?? store.sync.url}',
+              if (store.syncStatus.isNotEmpty) store.syncStatus,
+            ].join('\n')),
+          ),
+          Wrap(spacing: 8, children: [
+            FilledButton.icon(
+              onPressed: store.syncing ? null : () => store.syncNow(),
+              icon: const Icon(Icons.sync),
+              label: const Text('Synchronizovat teď'),
             ),
-            Wrap(spacing: 8, children: [
-              FilledButton.icon(
-                onPressed: store.syncing ? null : () => store.syncNow(),
-                icon: const Icon(Icons.sync),
-                label: const Text('Synchronizovat teď'),
-              ),
-              TextButton(
-                onPressed: () async {
-                  store.sync.logout();
-                  await store.saveDevice();
-                  setState(() {});
-                },
-                child: const Text('Odhlásit'),
-              ),
-            ]),
-          ] else ...[
-            const Text(
-                'Data (zdroje, témata, historie, obtížnost, nastavení) se ukládají do tvého '
-                'bezplatného projektu Supabase. Na obou zařízeních zadej stejné údaje.'),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title: const Text('Jak to nastavit (5 minut)'),
-              children: [
-                const SelectableText(
-                  '1. Na supabase.com si založ účet a nový projekt (Free).\n'
-                  '2. V projektu otevři SQL Editor, vlož SQL níže a dej Run.\n'
-                  '3. Authentication → Sign In / Providers → Email: vypni „Confirm email“ (jinak musíš potvrdit e-mail).\n'
-                  '4. Project Settings → API (Data API): zkopíruj Project URL a „anon public“ klíč (publishable key).\n'
-                  '5. Sem vlož URL a klíč, zadej e-mail a heslo a klikni „Vytvořit účet“. '
-                  'Na druhém zařízení pak stejné údaje a „Přihlásit“.',
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  child: const SelectableText(supabaseSetupSql,
-                      style: TextStyle(fontFamily: 'monospace', fontSize: 12)),
-                ),
-                TextButton.icon(
-                  onPressed: () {
-                    Clipboard.setData(const ClipboardData(text: supabaseSetupSql));
-                    showInfo(context, 'SQL zkopírováno');
-                  },
-                  icon: const Icon(Icons.copy),
-                  label: const Text('Kopírovat SQL'),
-                ),
-              ],
+            TextButton.icon(
+              onPressed: () async {
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (c) => AlertDialog(
+                    title: const Text('Odhlásit se?'),
+                    content: const Text(
+                        'Data zůstanou v účtu. Pro další přihlášení stačí e-mail a heslo.'),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(c, false),
+                          child: const Text('Zrušit')),
+                      FilledButton(
+                          onPressed: () => Navigator.pop(c, true),
+                          child: const Text('Odhlásit')),
+                    ],
+                  ),
+                );
+                if (ok == true) await store.logout();
+              },
+              icon: const Icon(Icons.logout),
+              label: const Text('Odhlásit'),
             ),
-            TextField(
-                controller: _url,
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                    labelText: 'Supabase Project URL (https://xxxx.supabase.co)')),
-            TextField(
-                controller: _anon,
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.visiblePassword,
-                decoration: const InputDecoration(labelText: 'anon / publishable key')),
-            TextField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'E-mail')),
-            TextField(
-                controller: _password,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Heslo (min. 6 znaků)')),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, children: [
-              FilledButton(
-                  onPressed: () => _auth(false), child: const Text('Přihlásit')),
-              OutlinedButton(
-                  onPressed: () => _auth(true), child: const Text('Vytvořit účet')),
-            ]),
-          ],
+          ]),
           const SizedBox(height: 32),
           Center(child: Text('Maturitor 1.0', style: tt.bodySmall)),
         ],

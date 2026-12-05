@@ -19,7 +19,9 @@ jobs:
           channel: stable
           flutter-version: 3.50.1
       - run: flutter pub get
-      - run: flutter build apk --release
+      # volitelný výchozí server: secrets SUPABASE_URL a SUPABASE_ANON_KEY
+      # (prázdné = uživatel zadá server při registraci); klíče nejsou v repu
+      - run: flutter build apk --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
       - run: cp build/app/outputs/flutter-apk/app-release.apk Maturitor.apk
       # archive: false = na stránce běhu se stáhne přímo .apk, ne zip
       - uses: actions/upload-artifact@v7
@@ -36,7 +38,7 @@ jobs:
           channel: stable
           flutter-version: 3.50.1
       - run: flutter pub get
-      - run: flutter build windows --release
+      - run: flutter build windows --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
       - name: Přibalit runtime Visual C++ (appka pak běží i bez instalace VC++ Redistributable)
         shell: pwsh
         run: |
