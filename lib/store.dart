@@ -108,7 +108,6 @@ class AppStore extends ChangeNotifier {
       }
       sync = SyncConfig.fromJson(j);
     }
-    sync.applyDefaults();
 
     final storedKey = await v.read('gemini');
     if (storedKey.isNotEmpty) {

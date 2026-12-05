@@ -35,25 +35,10 @@ class SyncConfig {
     this.tokenExpires,
   });
 
-  /// Výchozí server zabudovaný při sestavení (`--dart-define=SUPABASE_URL=…`
-  /// a `--dart-define=SUPABASE_ANON_KEY=…`). V repozitáři žádné klíče nejsou;
-  /// bez nich si uživatel server zadá při registraci.
-  static const defaultUrl = String.fromEnvironment('SUPABASE_URL');
-  static const defaultAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
-
   bool get isLoggedIn => url.isNotEmpty && refreshToken.isNotEmpty;
 
   /// Je známý server (adresa + klíč), takže stačí e-mail a heslo.
   bool get hasServer => url.isNotEmpty && anonKey.isNotEmpty;
-
-  /// Doplní zabudovaný server, pokud uživatel žádný nezadal.
-  void applyDefaults() {
-    if (url.isEmpty && anonKey.isEmpty &&
-        defaultUrl.isNotEmpty && defaultAnonKey.isNotEmpty) {
-      url = normalizeUrl(defaultUrl);
-      anonKey = cleanKey(defaultAnonKey);
-    }
-  }
 
   String get baseUrl => normalizeUrl(url);
 
