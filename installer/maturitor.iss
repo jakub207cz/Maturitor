@@ -45,3 +45,5 @@ Name: "{autodesktop}\Maturitor"; Filename: "{app}\maturitor.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\maturitor.exe"; Description: "{cm:LaunchProgram,Maturitor}"; Flags: nowait postinstall skipifsilent
+; aktualizace z appky běží s /SILENT → po dokončení appku znovu spustit
+Filename: "{app}\maturitor.exe"; Flags: nowait; Check: WizardSilent

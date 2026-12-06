@@ -19,7 +19,23 @@ jobs:
           channel: stable
           flutter-version: 3.50.1
       - run: flutter pub get
-      - run: flutter build apk --release
+      - name: Podpisový klíč (stejný pro všechna vydání, jinak aktualizace nejde nainstalovat)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/maturitor.jks"
+            echo "MATURITOR_KEYSTORE=$RUNNER_TEMP/maturitor.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Chybí secret ANDROID_KEYSTORE_BASE64, APK bude podepsané debug klíčem a aktualizace v appce na Androidu nepůjde nainstalovat."
+          fi
+      - run: >-
+          flutter build apk --release
+          --build-name=1.0.${{ github.run_number }}
+          --build-number=${{ github.run_number }}
+          --dart-define=APP_BUILD=${{ github.run_number }}
+        env:
+          MATURITOR_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       - run: cp build/app/outputs/flutter-apk/app-release.apk Maturitor.apk
       # archive: false = na stránce běhu se stáhne přímo .apk, ne zip
       - uses: actions/upload-artifact@v7
@@ -36,7 +52,11 @@ jobs:
           channel: stable
           flutter-version: 3.50.1
       - run: flutter pub get
-      - run: flutter build windows --release
+      - run: >-
+          flutter build windows --release
+          --build-name=1.0.${{ github.run_number }}
+          --build-number=${{ github.run_number }}
+          --dart-define=APP_BUILD=${{ github.run_number }}
       - name: Přibalit runtime Visual C++ (appka pak běží i bez instalace VC++ Redistributable)
         shell: pwsh
         run: |

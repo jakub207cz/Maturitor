@@ -30,11 +30,25 @@ android {
         versionName = flutter.versionName
     }
 
+    // Stálý podpisový klíč z CI (GitHub secrets). Bez něj by měl každý build
+    // jiný debug podpis a Android by aktualizaci přes starou verzi odmítl.
+    val releaseKeystore = System.getenv("MATURITOR_KEYSTORE")?.let { file(it) }
+    signingConfigs {
+        if (releaseKeystore != null && releaseKeystore.exists()) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("MATURITOR_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MATURITOR_KEY_ALIAS") ?: "maturitor"
+                keyPassword = System.getenv("MATURITOR_KEY_PASSWORD")
+                    ?: System.getenv("MATURITOR_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
     }
 }
@@ -51,4 +65,6 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // FileProvider pro instalaci stažené aktualizace
+    implementation("androidx.core:core:1.17.0")
 }

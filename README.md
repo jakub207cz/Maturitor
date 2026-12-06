@@ -36,6 +36,11 @@ Přímé odkazy na poslední verzi (stáhne se rovnou soubor, žádný zip):
 
 Všechny verze najdeš na https://github.com/jakub207cz/maturitor/releases. Každý push do `main` automaticky sestaví novou verzi (GitHub Actions) a vydá ji jako Release. Na stránce konkrétního běhu v záložce Actions jsou soubory taky ke stažení přímo (APK a EXE, ne zip).
 
+### Aktualizace přímo v appce
+Appka po spuštění sama zkontroluje poslední Release na GitHubu a nabídne aktualizaci (ručně: *Nastavení → Aktualizace*). Stahuje se vždy nejnovější verze, i když jsi o víc verzí pozadu. Na Androidu se stáhne `Maturitor.apk` a otevře se instalace (napoprvé je potřeba povolit „Instalovat neznámé aplikace“), na Windows se stáhne `Maturitor-Setup.exe`, appka se zavře, nainstaluje a znovu spustí.
+
+Číslo verze dostává appka z CI (`--dart-define=APP_BUILD=<číslo běhu>`, stejné jako tag `v1.0.<číslo>`). Aby šla aktualizace na Androidu nainstalovat přes starou verzi, musí být každé APK podepsané stejným klíčem: v repu musí být secrets `ANDROID_KEYSTORE_BASE64` (keystore v base64) a `ANDROID_KEYSTORE_PASSWORD`. Klíč si dobře zálohuj, bez něj už aktualizace nepůjdou.
+
 ### Windows: sestavení na vlastním PC
 1. Nainstaluj Flutter: https://docs.flutter.dev/get-started/install/windows/desktop.
 2. Nainstaluj Visual Studio 2022 s úlohou *Desktop development with C++*.
