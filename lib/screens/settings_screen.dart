@@ -43,6 +43,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showInfo(context, 'Klíč funguje ✅ (${_models.length} modelů Gemini)');
   }
 
+  List<Widget> _guestSection(TextTheme tt) => [
+    const ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(Icons.cloud_off_outlined),
+      title: Text('Používáš appku bez účtu'),
+      subtitle: Text(
+        'Data jsou jen v tomto zařízení a nesynchronizují '
+        'se. Po registraci se všechno, co máš, nahraje do účtu.',
+      ),
+    ),
+    Wrap(
+      spacing: 8,
+      children: [
+        FilledButton.icon(
+          onPressed: () => store.leaveGuest(),
+          icon: const Icon(Icons.person_add_alt),
+          label: const Text('Zaregistrovat se'),
+        ),
+        TextButton.icon(
+          onPressed: () => store.leaveGuest(register: false),
+          icon: const Icon(Icons.login),
+          label: const Text('Mám účet, přihlásit'),
+        ),
+      ],
+    ),
+  ];
+
   void _changedReminders() {
     store.updateSettings();
     Reminders.reschedule(store);
@@ -225,45 +252,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // ---------- Synchronizace ----------
           const Divider(height: 32),
           Text('Synchronizace Windows ↔ Android', style: tt.titleMedium),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.cloud_done_outlined),
-            title: Text('Přihlášen: ${store.sync.email}'),
-            subtitle: Text([
-              'Server: ${Uri.tryParse(store.sync.url)?.host ?? store.sync.url}',
-              if (store.syncStatus.isNotEmpty) store.syncStatus,
-            ].join('\n')),
-          ),
-          Wrap(spacing: 8, children: [
-            FilledButton.icon(
-              onPressed: store.syncing ? null : () => store.syncNow(),
-              icon: const Icon(Icons.sync),
-              label: const Text('Synchronizovat teď'),
+          if (store.guest)
+            ..._guestSection(tt)
+          else ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.cloud_done_outlined),
+              title: Text('Přihlášen: ${store.sync.email}'),
+              subtitle: Text([
+                'Server: ${Uri.tryParse(store.sync.url)?.host ?? store.sync.url}',
+                if (store.syncStatus.isNotEmpty) store.syncStatus,
+              ].join('\n')),
             ),
-            TextButton.icon(
-              onPressed: () async {
-                final ok = await showDialog<bool>(
-                  context: context,
-                  builder: (c) => AlertDialog(
-                    title: const Text('Odhlásit se?'),
-                    content: const Text(
-                        'Data zůstanou v účtu. Pro další přihlášení stačí e-mail a heslo.'),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(c, false),
-                          child: const Text('Zrušit')),
-                      FilledButton(
-                          onPressed: () => Navigator.pop(c, true),
-                          child: const Text('Odhlásit')),
-                    ],
-                  ),
-                );
-                if (ok == true) await store.logout();
-              },
-              icon: const Icon(Icons.logout),
-              label: const Text('Odhlásit'),
-            ),
-          ]),
+            Wrap(spacing: 8, children: [
+              FilledButton.icon(
+                onPressed: store.syncing ? null : () => store.syncNow(),
+                icon: const Icon(Icons.sync),
+                label: const Text('Synchronizovat teď'),
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: const Text('Odhlásit se?'),
+                      content: const Text(
+                          'Data zůstanou v účtu. Pro další přihlášení stačí e-mail a heslo.'),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.pop(c, false),
+                            child: const Text('Zrušit')),
+                        FilledButton(
+                            onPressed: () => Navigator.pop(c, true),
+                            child: const Text('Odhlásit')),
+                      ],
+                    ),
+                  );
+                  if (ok == true) await store.logout();
+                },
+                icon: const Icon(Icons.logout),
+                label: const Text('Odhlásit'),
+              ),
+            ]),
+          ],
           const SizedBox(height: 32),
           Center(child: Text('Maturitor 1.0', style: tt.bodySmall)),
         ],

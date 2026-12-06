@@ -52,6 +52,17 @@ class AppStore extends ChangeNotifier {
   String syncStatus = '';
   bool syncing = false;
 
+  /// Režim bez účtu: appka běží jen lokálně (bez synchronizace),
+  /// stačí Gemini API klíč.
+  bool guest = false;
+
+  /// Úvodní obrazovka se má otevřít rovnou na Registraci (přechod z režimu
+  /// bez účtu). Neukládá se.
+  bool openRegister = false;
+
+  /// Hlavní obrazovka se ukáže přihlášenému uživateli i v režimu bez účtu.
+  bool get canUseApp => sync.isLoggedIn || guest;
+
   late File _file;
   late File _deviceFile;
   SecureVault? _vault;
@@ -109,6 +120,8 @@ class AppStore extends ChangeNotifier {
       sync = SyncConfig.fromJson(j);
     }
 
+    guest = await v.read('guest') == '1';
+
     final storedKey = await v.read('gemini');
     if (storedKey.isNotEmpty) {
       settings.apiKey = storedKey;
@@ -131,6 +144,23 @@ class AppStore extends ChangeNotifier {
     } else {
       save(syncSoon: false);
     }
+  }
+
+  /// Spustí appku bez účtu: data zůstanou jen v tomto zařízení.
+  Future<void> startGuest(String geminiKey) async {
+    await setApiKey(geminiKey);
+    guest = true;
+    await _vault?.write('guest', '1');
+    notifyListeners();
+  }
+
+  /// Opustí režim bez účtu a otevře úvodní obrazovku (registrace / přihlášení).
+  /// Lokální data zůstanou a po přihlášení se nahrají do účtu.
+  Future<void> leaveGuest({bool register = true}) async {
+    guest = false;
+    openRegister = register;
+    await _vault?.write('guest', '');
+    notifyListeners();
   }
 
   /// Odhlásí uživatele na tomto zařízení (server zůstane zapamatovaný).

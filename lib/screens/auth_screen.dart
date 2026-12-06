@@ -15,7 +15,8 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  bool _register = false;
+  // z režimu bez účtu se přichází rovnou na Registraci
+  bool _register = store.openRegister;
   late bool _editServer = !store.sync.hasServer;
   bool _showPassword = false;
 
@@ -25,6 +26,12 @@ class _AuthScreenState extends State<AuthScreen> {
   late final _url = TextEditingController(text: store.sync.url);
   late final _anon = TextEditingController(text: store.sync.anonKey);
   late final _gemini = TextEditingController(text: store.settings.apiKey);
+
+  @override
+  void initState() {
+    super.initState();
+    store.openRegister = false;
+  }
 
   @override
   void dispose() {
@@ -113,6 +120,27 @@ class _AuthScreenState extends State<AuthScreen> {
     store.sync = cfg;
     await store.saveDevice(); // appka se přepne na hlavní obrazovku
     store.syncNow(); // stáhne data i Gemini klíč z účtu
+  }
+
+  /// Režim bez účtu: jen Gemini klíč, data zůstanou v tomto zařízení.
+  Future<void> _continueAsGuest() async {
+    final key = await showDialog<String>(
+      context: context,
+      builder: (_) => _GuestDialog(initialKey: store.settings.apiKey),
+    );
+    if (key == null || !mounted) return;
+    final ok = await withProgress(context, 'Ověřuji Gemini klíč…', () async {
+      try {
+        await GeminiClient(key, store.settings.model).listModels();
+      } catch (_) {
+        throw SyncException(
+          'Gemini API klíč nefunguje. Zkontroluj ho na aistudio.google.com/apikey.',
+        );
+      }
+      return true;
+    });
+    if (ok != true || !mounted) return;
+    await store.startGuest(key); // appka se přepne na hlavní obrazovku
   }
 
   @override
@@ -216,6 +244,34 @@ class _AuthScreenState extends State<AuthScreen> {
                           textAlign: TextAlign.center,
                           style: tt.bodySmall),
                     ],
+                    const SizedBox(height: 24),
+                    Row(
+                      children: [
+                        const Expanded(child: Divider()),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text('nebo', style: tt.bodySmall),
+                        ),
+                        const Expanded(child: Divider()),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _continueAsGuest,
+                      icon: const Icon(Icons.person_outline),
+                      label: const Text('Pokračovat bez přihlášení'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Stačí Gemini API klíč. Bez synchronizace mezi '
+                      'zařízeními, data zůstanou jen tady. Zaregistrovat se '
+                      'můžeš kdykoli později v Nastavení.',
+                      textAlign: TextAlign.center,
+                      style: tt.bodySmall?.copyWith(color: cs.outline),
+                    ),
                   ],
                 ),
               ),
@@ -295,4 +351,91 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
         ],
       ];
+}
+
+/// Dialog pro režim bez účtu: vysvětlí omezení a zeptá se na Gemini klíč.
+class _GuestDialog extends StatefulWidget {
+  const _GuestDialog({required this.initialKey});
+  final String initialKey;
+
+  @override
+  State<_GuestDialog> createState() => _GuestDialogState();
+}
+
+class _GuestDialogState extends State<_GuestDialog> {
+  late final _key = TextEditingController(text: widget.initialKey);
+  bool _show = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _key.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    final k = SyncConfig.cleanKey(_key.text);
+    if (k.length < 20) {
+      setState(
+        () => _error = 'Zadej Gemini API klíč (aistudio.google.com/apikey).',
+      );
+      return;
+    }
+    Navigator.pop(context, k);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return AlertDialog(
+      title: const Text('Bez přihlášení'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Učit se můžeš hned, jen bez vychytávek účtu:'),
+            const SizedBox(height: 8),
+            Text(
+              '• žádná synchronizace mezi telefonem a počítačem\n'
+              '• žádná záloha v cloudu – data zůstanou jen v tomto zařízení\n'
+              '• Gemini klíč si zadáš na každém zařízení zvlášť',
+              style: tt.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Až budeš chtít, v Nastavení se zaregistruješ a všechno, '
+              'co ses naučil, se nahraje do účtu.',
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _key,
+              autofocus: widget.initialKey.isEmpty,
+              autocorrect: false,
+              enableSuggestions: false,
+              obscureText: !_show,
+              onSubmitted: (_) => _ok(),
+              decoration: InputDecoration(
+                labelText: 'Gemini API klíč',
+                helperText: 'Zdarma na aistudio.google.com/apikey',
+                errorText: _error,
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(_show ? Icons.visibility_off : Icons.visibility),
+                  onPressed: () => setState(() => _show = !_show),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Zrušit'),
+        ),
+        FilledButton(onPressed: _ok, child: const Text('Pokračovat')),
+      ],
+    );
+  }
 }

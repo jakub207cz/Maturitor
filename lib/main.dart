@@ -52,11 +52,11 @@ class MaturitorApp extends StatelessWidget {
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
-      // bez přihlášení jen obrazovka přihlášení / registrace
+      // bez přihlášení (a mimo režim bez účtu) jen obrazovka přihlášení
       home: ListenableBuilder(
         listenable: store,
         builder: (_, _) =>
-            store.sync.isLoggedIn ? const RootShell() : const AuthScreen(),
+            store.canUseApp ? const RootShell() : const AuthScreen(),
       ),
     );
   }
