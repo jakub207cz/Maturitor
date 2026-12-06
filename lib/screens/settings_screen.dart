@@ -5,6 +5,7 @@ import '../common.dart';
 import '../gemini.dart';
 import '../models.dart';
 import '../notifications.dart';
+import '../updater.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -295,8 +296,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ]),
           ],
+          // ---------- Aktualizace ----------
+          const Divider(height: 32),
+          Text('Aktualizace', style: tt.titleMedium),
+          const UpdateSection(),
           const SizedBox(height: 32),
-          Center(child: Text('Maturitor 1.0', style: tt.bodySmall)),
+          Center(child: Text(appVersionLabel, style: tt.bodySmall)),
         ],
       ),
     );

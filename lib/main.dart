@@ -14,6 +14,7 @@ import 'screens/settings_screen.dart';
 import 'screens/subjects_screen.dart';
 import 'common.dart';
 import 'store.dart';
+import 'updater.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -76,6 +77,10 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // nová verze na GitHubu → nabídnout aktualizaci
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) autoCheckForUpdate(context);
+    });
   }
 
   @override
@@ -88,6 +93,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       store.syncNow();
+      autoCheckForUpdate(context);
       setState(() {}); // přepočítat "dnes"
     }
   }
