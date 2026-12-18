@@ -50,6 +50,9 @@ dependencies:
   record: ^7.2.0
   image_picker: ^1.2.4
   flutter_secure_storage: ^11.2.0
+  # Diktování offline: Whisper (whisper.cpp) přímo v zařízení
+  whisper_ggml: ^2.14.1
+  crypto: ^3.0.6
 
 dev_dependencies:
   flutter_test:
