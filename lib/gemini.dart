@@ -84,9 +84,17 @@ final _questionsSchema = _obj({
 final _examSchema = _obj({
   'title': _str,
   'timeLimitMin': {'type': 'INTEGER'},
-  'passages': _arr(_obj({'id': _str, 'text': _str})),
+  'passages': _arr(_obj({'id': _str, 'title': _str, 'text': _str, 'source': _str},
+      ['id', 'text'])),
   'items': _arr(_obj({
     'number': _str,
+    'group': _str,
+    'kind': {
+      'type': 'STRING',
+      'enum': ['single', 'yesno', 'match']
+    },
+    'intro': _str,
+    'scoring': _arr({'type': 'NUMBER'}),
     'passageId': _str,
     'type': {
       'type': 'STRING',
@@ -494,11 +502,27 @@ class GeminiClient {
   }
 
   static const _examRules =
-      'Výchozí texty dej do "passages" (celý text, doslovně) a v úlohách na ně odkazuj přes passageId. '
-      'Uzavřené úlohy jsou typ "mcq": u výběru A–D dej 4 možnosti; u ANO/NE rozepiš každé tvrzení jako samostatnou '
-      'mcq úlohu s možnostmi ["ANO","NE"] a číslem např. "5.1"; u přiřazovacích úloh rozepiš každou položku jako '
-      'samostatnou mcq úlohu se stejnými možnostmi. Otevřené úlohy jsou typ "open" a správné řešení dej do "answer". '
-      'U mcq dej do "answer" text správné možnosti. "points" = bodová hodnota úlohy (u rozepsaných úloh poměrná část).';
+      'Test se v aplikaci zobrazí NATIVNĚ (bez PDF), proto vše přepiš DOSLOVNĚ a úplně, včetně formátování. '
+      'FORMÁTOVÁNÍ textů (passages.text, intro, question, options): odstavce odděl prázdným řádkem, verše a řádky '
+      'básní piš každý na samostatný řádek, **tučně**, *kurzívou* a <u>podtržené</u> označ přesně jako v testu '
+      '(důležité: úlohy se často ptají na podtržená/tučná slova), tabulky a grafy přepiš jako tabulku '
+      '„| sloupec | sloupec |“ s řádkem „|---|---|“ pod záhlavím, vynechaná místa jako „_____“. Jiné značky nepoužívej. '
+      'VÝCHOZÍ TEXTY dej do "passages": "id", "title" (nadpis z testu, např. „TEXT 1“ nebo „VÝCHOZÍ TEXT K ÚLOHÁM 1–4“), '
+      '"text" (celý text doslovně, nic nezkracuj ani neshrnuj) a "source" (citace zdroje pod textem, pokud je). '
+      'Úlohy na text odkazují přes passageId; text platný pro více úloh je v passages jen jednou. '
+      'ÚLOHY v pořadí testu. "question" = doslovné znění úlohy (u položek skupiny jen text tvrzení/položky, bez čísla). '
+      'Uzavřené úlohy jsou typ "mcq" a "options" obsahují jen text možností BEZ písmen „A)“. '
+      'Výběr jedné možnosti (A–D): "kind": "single", 4 možnosti, "number" = číslo úlohy. '
+      'Úlohy ANO/NE: každé tvrzení je samostatná mcq položka s "kind": "yesno", možnostmi ["ANO","NE"] a číslem např. „5.1“; '
+      'všechny položky úlohy mají stejné "group" (číslo úlohy, např. „5“) a stejné "intro" = doslovné společné zadání úlohy. '
+      'Přiřazovací úlohy a úlohy na seřazení: každá položka je mcq s "kind": "match", stejnými "options" '
+      '(celý text všech nabídnutých možností, i těch navíc), společným "group" a "intro"; u seřazení je položka '
+      'např. „1. místo v textu“ a možnosti jsou úseky textu. Otevřené úlohy jsou typ "open" s "kind": "single" '
+      'a správné řešení (i přijatelné varianty) dej do "answer". U mcq dej do "answer" text správné možnosti. '
+      '"points" = body za položku. U skupin dej KAŽDÉ položce i "scoring" = body za celou úlohu podle počtu '
+      'správných položek (index = počet správných, délka = počet položek + 1), přesně podle bodování v testu/klíči, '
+      'např. ANO/NE se 4 tvrzeními za 2 body: [0,0,0,1,2]; za 1 bod jen při všech správných: [0,0,0,0,1]. '
+      'Do "explanation" napiš krátké vysvětlení správného řešení česky (1–2 věty).';
 
   /// Převede oficiální test CERMAT (PDF test + volitelně klíč / komentovaná verze) na interaktivní test.
   Future<ExamTest> importExam(String format, List<(Uint8List, String)> files,
@@ -523,7 +547,8 @@ class GeminiClient {
   }
 
   static const _pictureRule =
-      'OBRÁZKY: obrázky NIKDY nepopisuj slovy, student uvidí originální stranu PDF. Když úloha pracuje s obrázky '
+      'OBRÁZKY: text, tabulky ani grafy nejsou obrázky (přepiš je). Skutečné obrázky (fotky, kresby, komiks) NIKDY '
+      'nepopisuj slovy, student uvidí originální stranu PDF. Když úloha pracuje s obrázky '
       '(např. výběr obrázku A–D, obrázek jako výchozí text), dej do "options" jen písmena ["A","B","C","D"] '
       '(podle počtu obrázků) a do "page" pořadové číslo strany v PRVNÍM přiloženém PDF, na které obrázky jsou '
       '(1 = první strana souboru, nepoužívej číslo vytištěné na stránce). U úloh bez obrázků "page" vynech.';

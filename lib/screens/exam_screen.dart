@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../common.dart';
 import '../dictation.dart';
 import '../exam_files.dart';
+import '../exam_text.dart';
 import '../models.dart';
 import 'cermat_screen.dart';
 import 'pdf_view.dart';
@@ -54,7 +55,18 @@ class _ExamScreenState extends State<ExamScreen> {
   List<int> get _section => _withListening
       ? _active.where((i) => t.items[i].listening == _inListening).toList()
       : _active;
-  int get _i => _section[_p.clamp(0, _section.length - 1)];
+
+  /// Stránky aktuální části: jedna úloha, nebo celá skupina (ANO/NE, přiřazování).
+  List<List<int>> get _pages => examPages(t, _section);
+  List<int> get _page {
+    final pages = _pages;
+    return pages[_p.clamp(0, pages.length - 1)];
+  }
+
+  int get _i => _page.first;
+
+  /// Výchozí texty, které už student viděl (na telefonu se pak ukazují sbalené).
+  final Set<String> _seenPassages = {};
   final Map<int, int> _picked = {};
   late final List<TextEditingController> _text =
       List.generate(t.items.length, (_) => TextEditingController());
@@ -167,6 +179,14 @@ class _ExamScreenState extends State<ExamScreen> {
       ? _picked.containsKey(i)
       : _text[i].text.trim().isNotEmpty;
 
+  bool _pageAnswered(List<int> page) => page.every(_answered);
+
+  void _goTo(int p) {
+    final pid = t.items[_i].passageId;
+    if (pid != null) _seenPassages.add(pid);
+    setState(() => _p = p);
+  }
+
   Future<void> _submit({bool force = false}) async {
     if (_phase != _Phase.running) return;
     final missing = [for (final i in _active) if (!_answered(i)) i];
@@ -211,8 +231,8 @@ class _ExamScreenState extends State<ExamScreen> {
       }
     }
     await Future.wait(futures);
-    _points = [for (final i in _active) _evals[i]!.score * t.items[i].points]
-        .fold(0.0, (a, b) => a + b);
+    _points = examPages(t, _active)
+        .fold(0.0, (a, p) => a + pagePoints(t, p, (i) => _evals[i]!.score));
     final percent = _maxPoints == 0 ? 0.0 : _points / _maxPoints * 100;
     t.results.add(percent);
     store.updateSubject(widget.subject);
@@ -227,7 +247,7 @@ class _ExamScreenState extends State<ExamScreen> {
       answers: [
         for (final i in _active)
           AnswerRecord(
-            question: '${t.items[i].number}. ${t.items[i].question}',
+            question: plainExamText('${t.items[i].number}. ${t.items[i].question}'),
             type: t.items[i].type,
             score: _evals[i]!.score,
           ),
@@ -236,8 +256,8 @@ class _ExamScreenState extends State<ExamScreen> {
     if (mounted) setState(() => _phase = _Phase.done);
   }
 
-  double get _maxPoints => [for (final i in _active) t.items[i].points]
-      .fold(0.0, (a, b) => a + b);
+  double get _maxPoints =>
+      examPages(t, _active).fold(0.0, (a, p) => a + pageMaxPoints(t, p));
 
   String _fmt(int sec) =>
       '${(sec ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
@@ -300,7 +320,7 @@ class _ExamScreenState extends State<ExamScreen> {
     return ListView(padding: const EdgeInsets.all(20), children: [
       Text(t.title, style: tt.headlineSmall),
       const SizedBox(height: 8),
-      Text('${t.items.length} úloh · max. ${t.maxPoints.round()} bodů · '
+      Text('${examPages(t, _all).length} úloh · max. ${t.maxPoints.round()} bodů · '
           '${t.passages.length} výchozích textů'),
       Text(t.origin == 'ai'
           ? 'Cvičný test vygenerovaný AI ve stylu CERMAT.'
@@ -412,114 +432,100 @@ class _ExamScreenState extends State<ExamScreen> {
     _endListening();
   }
 
+  String _label(List<int> page) {
+    final it = t.items[page.first];
+    if (page.length > 1 && it.group != null) return it.group!;
+    return it.number.isEmpty ? '${page.first + 1}' : it.number;
+  }
+
+  String _letter(int o) => String.fromCharCode(65 + o);
+
   Widget _question() {
-    final section = _section;
+    final pages = _pages;
+    final page = _page;
     final it = t.items[_i];
     final passage = t.passageById(it.passageId);
-    final tt = Theme.of(context).textTheme;
-    final last = _p >= section.length - 1;
+    final last = _p >= pages.length - 1;
     return Column(children: [
       if (_inListening && _tracks != null) _playerBar(),
       LinearProgressIndicator(
-          value: section.where(_answered).length / section.length.clamp(1, 1 << 20)),
+          value: pages.where(_pageAnswered).length / pages.length.clamp(1, 1 << 20)),
       SizedBox(
-        height: 48,
+        height: 52,
         child: ListView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           children: [
-            for (var p = 0; p < section.length; p++)
+            for (var p = 0; p < pages.length; p++)
               Padding(
                 padding: const EdgeInsets.only(right: 4),
                 child: ChoiceChip(
-                  label: Text(t.items[section[p]].number.isEmpty
-                      ? '${section[p] + 1}'
-                      : t.items[section[p]].number),
-                  selected: section[p] == _i,
-                  avatar: _answered(section[p]) ? const Icon(Icons.check, size: 16) : null,
-                  onSelected: (_) => setState(() => _p = p),
+                  label: Text(_label(pages[p])),
+                  selected: p == _p.clamp(0, pages.length - 1),
+                  showCheckmark: false,
+                  avatar: _pageAnswered(pages[p]) ? const Icon(Icons.check, size: 16) : null,
+                  onSelected: (_) => _goTo(p),
                 ),
               ),
           ],
         ),
       ),
+      const Divider(height: 1),
       Expanded(
-        child: ListView(
-          key: ValueKey(_i),
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (passage != null)
-              Card(
-                child: ExpansionTile(
-                  key: PageStorageKey('p_${passage.id}'),
-                  initiallyExpanded: true,
-                  title: Text(it.listening ? 'Zadání poslechu' : 'Výchozí text'),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  children: [SelectableText(passage.text)],
+        child: LayoutBuilder(builder: (context, c) {
+          final task = _taskWidgets(page);
+          // Široká obrazovka (Windows, tablet): text vlevo, úloha vpravo jako v sešitu.
+          if (passage != null && c.maxWidth >= 900) {
+            return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(
+                flex: 11,
+                child: ListView(
+                  key: PageStorageKey('passage_${passage.id}'),
+                  padding: const EdgeInsets.all(20),
+                  children: [_passageCard(passage, it.listening)],
                 ),
               ),
-            if (it.page != null)
-              _pdfPath != null
-                  ? PdfPagePanel(path: _pdfPath!, page: it.page!)
-                  : Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Text(_pdfLoading
-                          ? 'Načítám originální obrázky z testu…'
-                          : 'Obrázky z testu nejsou k dispozici (PDF zadání chybí v tomto zařízení).'),
-                    ),
-            const SizedBox(height: 8),
-            Text('Úloha ${it.number} (${_pts(it.points)})', style: tt.labelLarge),
-            const SizedBox(height: 4),
-            SelectableText(it.question, style: tt.titleMedium),
-            const SizedBox(height: 12),
-            if (it.type == 'mcq')
-              RadioGroup<int>(
-                groupValue: _picked[_i],
-                onChanged: (v) => setState(() => _picked[_i] = v!),
-                child: Column(children: [
-                  for (var o = 0; o < it.options.length; o++)
-                    RadioListTile<int>(
-                      value: o,
-                      title: Text(it.options.length == 2 && it.options[0] == 'ANO'
-                          ? it.options[o]
-                          : it.options[o].trim() == String.fromCharCode(65 + o)
-                              ? 'Obrázek ${it.options[o].trim()}'
-                              : '${String.fromCharCode(65 + o)})  ${it.options[o]}'),
-                    ),
-                ]),
-              )
-            else
-              TextField(
-                controller: _text[_i],
-                minLines: 2,
-                maxLines: 8,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  border: const OutlineInputBorder(),
-                  hintText: 'Tvoje odpověď… (můžeš i nadiktovat)',
-                  suffixIcon: DictateButton(
-                    controller: _text[_i],
-                    language: widget.subject.cermat == 'AJ' ? 'en' : 'cs',
-                    onChanged: () => setState(() {}),
-                  ),
+              const VerticalDivider(width: 1),
+              Expanded(
+                flex: 9,
+                child: ListView(
+                  key: ValueKey('task_$_i'),
+                  padding: const EdgeInsets.all(20),
+                  children: task,
                 ),
               ),
-          ],
-        ),
+            ]);
+          }
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: ListView(
+                key: ValueKey('task_$_i'),
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (passage != null) _passageCollapsible(passage, it.listening),
+                  const SizedBox(height: 8),
+                  ...task,
+                ],
+              ),
+            ),
+          );
+        }),
       ),
       SafeArea(
+        top: false,
         child: Padding(
           padding: const EdgeInsets.all(8),
           child: Row(children: [
             OutlinedButton.icon(
-              onPressed: _p == 0 ? null : () => setState(() => _p--),
+              onPressed: _p == 0 ? null : () => _goTo(_p - 1),
               icon: const Icon(Icons.arrow_back),
               label: const Text('Předchozí'),
             ),
             const Spacer(),
             if (!last)
               FilledButton.icon(
-                onPressed: () => setState(() => _p++),
+                onPressed: () => _goTo(_p + 1),
                 icon: const Icon(Icons.arrow_forward),
                 label: const Text('Další'),
               )
@@ -541,69 +547,525 @@ class _ExamScreenState extends State<ExamScreen> {
     ]);
   }
 
+  // ---------- výchozí text ----------
+
+  String _passageTitle(ExamPassage p, bool listening) =>
+      p.title.isNotEmpty ? p.title : (listening ? 'Zadání poslechu' : 'Výchozí text');
+
+  Widget _passageBody(ExamPassage p) {
+    final tt = Theme.of(context).textTheme;
+    return SelectionArea(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ExamText(p.text, style: tt.bodyLarge?.copyWith(height: 1.55)),
+        if (p.source.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(p.source,
+              textAlign: TextAlign.right,
+              style: tt.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
+        ],
+      ]),
+    );
+  }
+
+  Widget _passageCard(ExamPassage p, bool listening) {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      color: cs.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(listening ? Icons.headphones : Icons.article_outlined, color: cs.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(_passageTitle(p, listening),
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(color: cs.primary, letterSpacing: 0.5)),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          _passageBody(p),
+        ]),
+      ),
+    );
+  }
+
+  Widget _passageCollapsible(ExamPassage p, bool listening) {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      color: cs.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        key: PageStorageKey('p_${p.id}'),
+        initiallyExpanded: !_seenPassages.contains(p.id),
+        leading: Icon(listening ? Icons.headphones : Icons.article_outlined, color: cs.primary),
+        title: Text(_passageTitle(p, listening),
+            style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
+        subtitle: _seenPassages.contains(p.id) ? const Text('Klepni pro zobrazení textu') : null,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: [_passageBody(p)],
+      ),
+    );
+  }
+
+  // ---------- úloha ----------
+
+  List<Widget> _taskWidgets(List<int> page) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final it = t.items[page.first];
+    final group = page.length > 1;
+    final max = pageMaxPoints(t, page);
+    return [
+      Row(children: [
+        Text('Úloha ${_label(page)}',
+            style: tt.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+        const Spacer(),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+              color: cs.secondaryContainer, borderRadius: BorderRadius.circular(20)),
+          child: Text('max. ${_pts(max)}',
+              style: tt.labelMedium?.copyWith(color: cs.onSecondaryContainer)),
+        ),
+      ]),
+      const SizedBox(height: 12),
+      if (group && it.intro.isNotEmpty) ...[
+        ExamText(it.intro, style: tt.titleMedium?.copyWith(height: 1.4)),
+        const SizedBox(height: 12),
+      ],
+      if (it.page != null) ...[
+        _pdfPath != null
+            ? PdfPagePanel(path: _pdfPath!, page: it.page!)
+            : Padding(
+                padding: const EdgeInsets.all(8),
+                child: Text(_pdfLoading
+                    ? 'Načítám originální obrázky z testu…'
+                    : 'Obrázky z testu nejsou k dispozici (PDF zadání chybí v tomto zařízení).'),
+              ),
+        const SizedBox(height: 8),
+      ],
+      if (!group) ..._single(page.first)
+      else if (it.kind == 'yesno' ||
+          (it.options.length == 2 && it.options[0].toUpperCase() == 'ANO'))
+        ..._yesNo(page)
+      else if (page.every((i) => t.items[i].type == 'mcq'))
+        ..._match(page)
+      else
+        for (final i in page) ...[
+          const SizedBox(height: 8),
+          ..._single(i, showNumber: true),
+        ],
+    ];
+  }
+
+  List<Widget> _single(int i, {bool showNumber = false}) {
+    final tt = Theme.of(context).textTheme;
+    final it = t.items[i];
+    return [
+      if (it.intro.isNotEmpty && !showNumber) ...[
+        ExamText(it.intro, style: tt.bodyLarge),
+        const SizedBox(height: 8),
+      ],
+      ExamText(showNumber ? '**${it.number}** ${it.question}' : it.question,
+          style: tt.titleMedium?.copyWith(height: 1.4)),
+      const SizedBox(height: 14),
+      if (it.type == 'mcq')
+        for (var o = 0; o < it.options.length; o++)
+          _OptionTile(
+            letter: it.options.length == 2 && it.options[0].toUpperCase() == 'ANO'
+                ? null
+                : _letter(o),
+            text: it.options[o].trim() == _letter(o) ? 'Obrázek ${_letter(o)}' : it.options[o],
+            selected: _picked[i] == o,
+            onTap: () => setState(() => _picked[i] = o),
+          )
+      else
+        TextField(
+          controller: _text[i],
+          minLines: 2,
+          maxLines: 8,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            border: const OutlineInputBorder(),
+            filled: true,
+            labelText: 'Tvoje odpověď',
+            hintText: 'Napiš odpověď… (můžeš i nadiktovat)',
+            suffixIcon: DictateButton(
+              controller: _text[i],
+              language: widget.subject.cermat == 'AJ' ? 'en' : 'cs',
+              onChanged: () => setState(() {}),
+            ),
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _yesNo(List<int> page) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return [
+      for (final i in page)
+        Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: _answered(i) ? cs.primary : cs.outlineVariant),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 8,
+              spacing: 12,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 200, maxWidth: 520),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${t.items[i].number}  ',
+                        style: tt.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.bold, color: cs.primary)),
+                    Expanded(child: ExamText(t.items[i].question, style: tt.bodyLarge)),
+                  ]),
+                ),
+                SegmentedButton<int>(
+                  segments: [
+                    for (var o = 0; o < t.items[i].options.length; o++)
+                      ButtonSegment(value: o, label: Text(t.items[i].options[o])),
+                  ],
+                  selected: {?_picked[i]},
+                  emptySelectionAllowed: true,
+                  showSelectedIcon: false,
+                  onSelectionChanged: (v) => setState(() {
+                    if (v.isEmpty) {
+                      _picked.remove(i);
+                    } else {
+                      _picked[i] = v.first;
+                    }
+                  }),
+                ),
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _match(List<int> page) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final opts = t.items[page.first].options;
+    return [
+      Card(
+        elevation: 0,
+        color: cs.surfaceContainerLow,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var o = 0; o < opts.length; o++)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  _LetterBadge(_letter(o)),
+                  const SizedBox(width: 10),
+                  Expanded(child: ExamText(opts[o], style: tt.bodyLarge, compact: true)),
+                ]),
+              ),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 8),
+      for (final i in page)
+        Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: _answered(i) ? cs.primary : cs.outlineVariant),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${t.items[i].number}  ',
+                    style: tt.bodyLarge?.copyWith(fontWeight: FontWeight.bold, color: cs.primary)),
+                Expanded(child: ExamText(t.items[i].question, style: tt.bodyLarge)),
+              ]),
+              const SizedBox(height: 8),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (var o = 0; o < t.items[i].options.length; o++)
+                  ChoiceChip(
+                    label: Text(_letter(o)),
+                    selected: _picked[i] == o,
+                    showCheckmark: false,
+                    onSelected: (sel) => setState(() {
+                      if (sel) {
+                        _picked[i] = o;
+                      } else {
+                        _picked.remove(i);
+                      }
+                    }),
+                  ),
+              ]),
+            ]),
+          ),
+        ),
+    ];
+  }
+
   String _pts(double p) => p == p.roundToDouble()
       ? '${p.round()} b.'
       : '${p.toStringAsFixed(1)} b.';
+
+  // ---------- výsledky ----------
 
   Widget _results() {
     final tt = Theme.of(context).textTheme;
     final percent = _maxPoints == 0 ? 0.0 : _points / _maxPoints * 100;
     final passed = percent >= cermatPassPercent;
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      Card(
-        color: (passed ? Colors.green : Colors.red).withValues(alpha: 0.15),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(children: [
-            Text('${percent.round()} %', style: tt.displaySmall),
-            Text('${_pts(_points)} z ${_pts(_maxPoints)} · ${(_watch.elapsed.inSeconds / 60).toStringAsFixed(0)} min'),
-            Text(passed
-                ? '✅ Uspěl/a bys (hranice ${cermatPassPercent.round()} %)'
-                : '❌ Pod hranicí úspěšnosti ${cermatPassPercent.round()} %'),
-          ]),
-        ),
+    final pages = examPages(t, _active);
+    final full = pages
+        .where((p) => pagePoints(t, p, (i) => _evals[i]!.score) >= pageMaxPoints(t, p))
+        .length;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 820),
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          Card(
+            color: (passed ? Colors.green : Colors.red).withValues(alpha: 0.15),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(children: [
+                Text('${percent.round()} %', style: tt.displayMedium),
+                Text('${_pts(_points)} z ${_pts(_maxPoints)} · '
+                    '${(_watch.elapsed.inSeconds / 60).toStringAsFixed(0)} min · '
+                    'plný počet bodů v $full z ${pages.length} úloh'),
+                const SizedBox(height: 4),
+                Text(passed
+                    ? '✅ Uspěl/a bys (hranice ${cermatPassPercent.round()} %)'
+                    : '❌ Pod hranicí úspěšnosti ${cermatPassPercent.round()} %'),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text('Přehled úloh', style: tt.titleMedium),
+          if (_skipListening)
+            const Text('Poslech byl vynechán, výsledek je jen z ostatních úloh.'),
+          for (final p in pages) _resultCard(p),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Hotovo')),
+        ]),
       ),
-      const SizedBox(height: 12),
-      Text('Přehled úloh', style: tt.titleMedium),
-      if (_skipListening)
-        const Text('Poslech byl vynechán, výsledek je jen z ostatních úloh.'),
-      for (final i in _active) _resultTile(i),
-      const SizedBox(height: 16),
-      FilledButton(
-          onPressed: () => Navigator.pop(context), child: const Text('Hotovo')),
-    ]);
+    );
   }
 
-  Widget _resultTile(int i) {
-    final it = t.items[i];
-    final e = _evals[i]!;
-    final yours = it.type == 'mcq'
-        ? (_picked[i] == null ? '—' : it.options[_picked[i]!])
-        : (_text[i].text.trim().isEmpty ? '—' : _text[i].text.trim());
-    final correct = it.type == 'mcq' ? it.options[it.correctIndex] : it.answer;
+  Widget _resultCard(List<int> page) {
+    final tt = Theme.of(context).textTheme;
+    final it = t.items[page.first];
+    final got = pagePoints(t, page, (i) => _evals[i]!.score);
+    final max = pageMaxPoints(t, page);
+    final ratio = max == 0 ? 0.0 : got / max;
+    final group = page.length > 1;
+    final preview = plainExamText(group && it.intro.isNotEmpty ? it.intro : it.question)
+        .replaceAll('\n', ' ');
+    final passage = t.passageById(it.passageId);
     return Card(
       child: ExpansionTile(
         leading: Icon(
-          e.score >= 0.8 ? Icons.check_circle : e.score > 0 ? Icons.adjust : Icons.cancel,
-          color: scoreColor(e.score),
+          ratio >= 0.999 ? Icons.check_circle : ratio > 0 ? Icons.adjust : Icons.cancel,
+          color: scoreColor(ratio),
         ),
-        title: Text('${it.number}. ${it.question}', maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text('${_pts(e.score * it.points)} / ${_pts(it.points)}'),
-        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        title: Text('Úloha ${_label(page)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text('${_pts(got)} / ${_pts(max)} · $preview',
+            maxLines: 2, overflow: TextOverflow.ellipsis),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SelectableText(it.question),
-          const SizedBox(height: 6),
-          Text('Tvoje odpověď: $yours'),
-          Text('Správně: $correct', style: const TextStyle(fontWeight: FontWeight.bold)),
-          if (e.feedback.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            SelectableText(e.feedback),
-          ] else if (it.explanation.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            SelectableText(it.explanation),
+          if (passage != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => showDialog(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: Text(_passageTitle(passage, it.listening)),
+                    content: SizedBox(
+                        width: 640, child: SingleChildScrollView(child: _passageBody(passage))),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Zavřít'))
+                    ],
+                  ),
+                ),
+                icon: const Icon(Icons.article_outlined),
+                label: Text('Zobrazit ${_passageTitle(passage, it.listening).toLowerCase()}'),
+              ),
+            ),
+          if (group && it.intro.isNotEmpty) ...[
+            ExamText(it.intro, style: tt.bodyLarge),
+            const SizedBox(height: 8),
           ],
+          for (final i in page) ..._reviewItem(i, showNumber: group),
+          if (group && it.scoring.length == page.length + 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                  'Správně ${page.where((i) => _evals[i]!.score >= 0.5).length} z ${page.length} → ${_pts(got)}',
+                  style: tt.bodySmall),
+            ),
         ],
+      ),
+    );
+  }
+
+  List<Widget> _reviewItem(int i, {required bool showNumber}) {
+    final tt = Theme.of(context).textTheme;
+    final it = t.items[i];
+    final e = _evals[i]!;
+    final explanation = e.feedback.isNotEmpty ? e.feedback : it.explanation;
+    if (it.type == 'mcq' && showNumber) {
+      // položka skupiny: jeden řádek s odpovědí
+      final ok = _picked[i] == it.correctIndex;
+      final yours = _picked[i] == null ? '—' : _choiceName(it, _picked[i]!);
+      return [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(ok ? Icons.check : Icons.close, size: 20, color: ok ? Colors.green : Colors.red),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                ExamText('**${it.number}** ${it.question}', style: tt.bodyMedium),
+                Text(
+                  ok ? 'Tvoje odpověď: $yours' : 'Tvoje odpověď: $yours · správně: ${_choiceName(it, it.correctIndex)}',
+                  style: tt.bodySmall?.copyWith(color: ok ? Colors.green : Colors.red),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+      ];
+    }
+    return [
+      if (showNumber) const SizedBox(height: 6),
+      ExamText(showNumber ? '**${it.number}** ${it.question}' : it.question,
+          style: tt.bodyLarge),
+      const SizedBox(height: 8),
+      if (it.type == 'mcq')
+        for (var o = 0; o < it.options.length; o++)
+          _OptionTile(
+            letter: it.options.length == 2 && it.options[0].toUpperCase() == 'ANO'
+                ? null
+                : _letter(o),
+            text: it.options[o].trim() == _letter(o) ? 'Obrázek ${_letter(o)}' : it.options[o],
+            selected: _picked[i] == o,
+            result: o == it.correctIndex
+                ? true
+                : _picked[i] == o
+                    ? false
+                    : null,
+          )
+      else ...[
+        Text('Tvoje odpověď: ${_text[i].text.trim().isEmpty ? '—' : _text[i].text.trim()}'),
+        const SizedBox(height: 2),
+        ExamText('**Správně:** ${it.answer}'),
+      ],
+      if (explanation.isNotEmpty) ...[
+        const SizedBox(height: 6),
+        SelectableText(explanation, style: tt.bodyMedium?.copyWith(fontStyle: FontStyle.italic)),
+      ],
+    ];
+  }
+
+  String _choiceName(ExamItem it, int o) =>
+      it.options.length == 2 && it.options[0].toUpperCase() == 'ANO'
+          ? it.options[o]
+          : it.kind == 'match'
+              ? _letter(o)
+              : '${_letter(o)}) ${plainExamText(it.options[o])}';
+}
+
+/// Písmeno možnosti v kroužku.
+class _LetterBadge extends StatelessWidget {
+  final String letter;
+  final bool selected;
+  final Color? color;
+  const _LetterBadge(this.letter, {this.selected = false, this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final bg = color ?? (selected ? cs.primary : cs.surfaceContainerHighest);
+    return Container(
+      width: 30,
+      height: 30,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+      child: Text(letter,
+          style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: color != null || selected ? Colors.white : cs.onSurfaceVariant)),
+    );
+  }
+}
+
+/// Možnost uzavřené úlohy jako karta s písmenem. Ve výsledcích [result]
+/// obarví správnou (true) a chybně zvolenou (false) možnost.
+class _OptionTile extends StatelessWidget {
+  final String? letter;
+  final String text;
+  final bool selected;
+  final VoidCallback? onTap;
+  final bool? result;
+  const _OptionTile(
+      {required this.letter, required this.text, required this.selected, this.onTap, this.result});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final accent = result == true
+        ? Colors.green
+        : result == false
+            ? Colors.red
+            : selected
+                ? cs.primary
+                : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: accent == null ? cs.surface : accent.withValues(alpha: 0.10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: accent ?? cs.outlineVariant, width: accent == null ? 1 : 2),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(children: [
+              if (letter != null) ...[
+                _LetterBadge(letter!,
+                    selected: selected,
+                    color: result == null ? null : (result! ? Colors.green : Colors.red)),
+                const SizedBox(width: 12),
+              ],
+              Expanded(child: ExamText(text, style: tt.bodyLarge, compact: true)),
+              if (result == true)
+                const Icon(Icons.check_circle, color: Colors.green)
+              else if (result == false)
+                const Icon(Icons.cancel, color: Colors.red)
+              else if (selected)
+                Icon(Icons.radio_button_checked, color: cs.primary),
+            ]),
+          ),
+        ),
       ),
     );
   }
