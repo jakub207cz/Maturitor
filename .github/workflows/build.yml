@@ -19,6 +19,12 @@ jobs:
           channel: stable
           flutter-version: 3.50.1
       - run: flutter pub get
+      # whisper_ggml (diktování offline) kompiluje whisper.cpp s NDK 29
+      - name: Android NDK pro whisper.cpp
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;29.0.13113456" > /dev/null
       - name: Podpisový klíč (stejný pro všechna vydání, jinak aktualizace nejde nainstalovat)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

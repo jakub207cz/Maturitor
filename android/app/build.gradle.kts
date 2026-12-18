@@ -7,7 +7,8 @@ plugins {
 android {
     namespace = "cz.maturitor.maturitor"
     compileSdk = 37
-    ndkVersion = flutter.ndkVersion
+    // NDK 29 kvůli whisper_ggml (whisper.cpp pro diktování offline)
+    ndkVersion = "29.0.13113456"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
