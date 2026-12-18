@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -47,9 +48,11 @@ class _CermatScreenState extends State<CermatScreen> {
     if (mounted) setState(() {});
   }
 
-  /// Test z katalogu importovaný starší verzí appky (bez poslechu nebo originálních obrázků).
+  /// Test z katalogu importovaný starší verzí appky (bez poslechu, obrázků nebo nativního vzhledu).
   bool _outdated(CatalogTest c, ExamTest t) =>
-      (c.audioUrl != null && t.audioUrl == null) || t.pdfUrl == null;
+      (c.audioUrl != null && t.audioUrl == null) ||
+      t.pdfUrl == null ||
+      t.version < ExamTest.currentVersion;
   List<ExamTest> get _mine => s.tests.where((t) => t.kind != 'pp').toList();
 
   Future<void> _importCatalog(CatalogTest c) async {
@@ -57,8 +60,9 @@ class _CermatScreenState extends State<CermatScreen> {
     if (existing != null) {
       if (!_outdated(c, existing)) return _openTest(existing);
       if (!await confirm(context, 'Importovat znovu?',
-          body: 'Tento test je ze starší verze appky (bez poslechu nebo originálních obrázků). Nový import ho nahradí '
-              '(předchozí výsledky zůstanou v historii).',
+          body: 'Tento test je ze starší verze appky. Nový import ho přepíše přímo do appky '
+              '(texty, úlohy ANO/NE, přiřazování a bodování jako u maturity). '
+              'Předchozí výsledky zůstanou v historii.',
           ok: 'Importovat')) {
         return _openTest(existing);
       }
@@ -88,10 +92,35 @@ class _CermatScreenState extends State<CermatScreen> {
     });
     if (t == null) return;
     if (existing != null) {
+      t.results = existing.results;
       s.removeTest(existing);
       ExamAudio.delete(existing);
       ExamPdf.delete(existing);
     }
+    _added(t);
+  }
+
+  /// Znovu převede starší import (z uloženého PDF) do nativního vzhledu.
+  Future<void> _reconvert(ExamTest old) async {
+    final c = await _catalog.then((l) => l.where((c) => c.id == old.catalogId).firstOrNull,
+        onError: (_) => null);
+    if (c != null) return _importCatalog(c);
+    if (_needKey() || !mounted) return;
+    final t = await withProgress(context, 'AI přepisuje test do appky… (1–3 minuty)', () async {
+      final path = await ExamPdf.ensure(old);
+      if (path == null) throw Exception('PDF testu v tomto zařízení chybí, importuj ho znovu.');
+      final bytes = await File(path).readAsBytes();
+      final t = await gemini.importExam(format, [(bytes, 'application/pdf')]);
+      t
+        ..title = old.title
+        ..pdfUrl = old.pdfUrl
+        ..results = old.results;
+      await ExamPdf.save(t, bytes);
+      return t;
+    });
+    if (t == null || !mounted) return;
+    s.removeTest(old);
+    ExamPdf.delete(old);
     _added(t);
   }
 
@@ -100,7 +129,8 @@ class _CermatScreenState extends State<CermatScreen> {
     s.tests.insert(0, t);
     store.updateSubject(s);
     setState(() {});
-    showInfo(context, 'Test „${t.title}“ přidán (${t.items.length} úloh)');
+    showInfo(context,
+        'Test „${t.title}“ přidán (${examPages(t, [for (var i = 0; i < t.items.length; i++) i]).length} úloh)');
   }
 
   bool _needKey() {
@@ -228,7 +258,7 @@ class _CermatScreenState extends State<CermatScreen> {
                 leading: Icon(t.origin == 'ai' ? Icons.auto_awesome : Icons.description),
                 title: Text(t.title),
                 subtitle: Text(
-                  '${t.items.length} úloh · ${t.maxPoints.round()} b.'
+                  '${examPages(t, [for (var i = 0; i < t.items.length; i++) i]).length} úloh · ${t.maxPoints.round()} b.'
                   '${t.timeLimitMin > 0 ? ' · ${t.timeLimitMin} min' : ''}'
                   ' · ${t.origin == 'ai' ? 'AI cvičný' : 'import'} · ${DateFormat('d. M. y', 'cs_CZ').format(t.createdAt)}'
                   '${t.results.isEmpty ? '' : '\nPokusy: ${t.results.map((r) => '${r.round()} %').join(', ')}'}',
@@ -236,6 +266,7 @@ class _CermatScreenState extends State<CermatScreen> {
                 isThreeLine: t.results.isNotEmpty,
                 trailing: PopupMenuButton<String>(
                   onSelected: (v) async {
+                    if (v == 'reconvert') return _reconvert(t);
                     if (v == 'delete' &&
                         await confirm(context, 'Smazat test „${t.title}“?', ok: 'Smazat')) {
                       s.removeTest(t);
@@ -245,8 +276,12 @@ class _CermatScreenState extends State<CermatScreen> {
                       setState(() {});
                     }
                   },
-                  itemBuilder: (_) =>
-                      const [PopupMenuItem(value: 'delete', child: Text('Smazat'))],
+                  itemBuilder: (_) => [
+                    if (t.origin == 'import' && t.version < ExamTest.currentVersion)
+                      const PopupMenuItem(
+                          value: 'reconvert', child: Text('Převést do nového vzhledu')),
+                    const PopupMenuItem(value: 'delete', child: Text('Smazat')),
+                  ],
                 ),
                 onTap: () => _openTest(t),
               ),
@@ -284,7 +319,7 @@ class _CermatScreenState extends State<CermatScreen> {
                       subtitle: done == null
                           ? (c.audioUrl == null ? null : const Text('včetně poslechu'))
                           : _outdated(c, done)
-                          ? const Text('Starší import – klepni pro nový s poslechem a obrázky')
+                          ? const Text('Starší import – klepni pro převod do nového vzhledu')
                           : Text(done.results.isEmpty
                               ? 'Importováno, zatím bez pokusu'
                               : 'Nejlepší výsledek ${done.results.reduce((a, b) => a > b ? a : b).round()} %'),

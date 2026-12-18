@@ -629,14 +629,31 @@ class Evaluation {
 // ---------- Maturitní testy (CERMAT) ----------
 
 /// Výchozí text (ukázka), ke kterému se vztahuje několik úloh.
+/// [text] je doslovný přepis z testu v jednoduchém značkování (viz exam_text.dart):
+/// odstavce oddělené prázdným řádkem, **tučně**, *kurzíva*, <u>podtržené</u>, tabulky „| a | b |“.
 class ExamPassage {
   String id;
   String text;
-  ExamPassage({required this.id, required this.text});
 
-  Map<String, dynamic> toJson() => {'id': id, 'text': text};
-  factory ExamPassage.fromJson(Map<String, dynamic> j) =>
-      ExamPassage(id: '${j['id']}', text: '${j['text'] ?? ''}');
+  /// Nadpis, např. „TEXT 1“ nebo „VÝCHOZÍ TEXT K ÚLOHÁM 1–3“.
+  String title;
+
+  /// Zdroj pod textem, např. „(K. Čapek, Válka s mloky, upraveno)“.
+  String source;
+  ExamPassage({required this.id, required this.text, this.title = '', this.source = ''});
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'text': text,
+        if (title.isNotEmpty) 'title': title,
+        if (source.isNotEmpty) 'source': source,
+      };
+  factory ExamPassage.fromJson(Map<String, dynamic> j) => ExamPassage(
+        id: '${j['id']}',
+        text: '${j['text'] ?? ''}',
+        title: '${j['title'] ?? ''}'.trim(),
+        source: '${j['source'] ?? ''}'.trim(),
+      );
 }
 
 /// Jedna úloha testu. Uzavřené úlohy (i ANO/NE a přiřazování) jsou typ 'mcq'.
@@ -660,6 +677,20 @@ class ExamItem {
   /// Požadovaný rozsah u písemné práce, např. „120–150“.
   String? words;
 
+  /// Číslo úlohy, ke které položka patří (např. „5“ u tvrzení 5.1–5.4).
+  /// Položky se stejnou skupinou jdou za sebou a zobrazí se spolu.
+  String? group;
+
+  /// Společné zadání skupiny (např. „Rozhodněte o každém z tvrzení…“).
+  String intro;
+
+  /// Druh úlohy pro zobrazení: single | yesno | match.
+  String kind;
+
+  /// Bodování skupiny podle počtu správných položek (index = počet správných),
+  /// např. [0, 0, 0, 1, 2] u čtyř tvrzení ANO/NE za 2 body. Prázdné = součet [points].
+  List<double> scoring;
+
   ExamItem({
     required this.number,
     this.passageId,
@@ -673,6 +704,10 @@ class ExamItem {
     this.listening = false,
     this.page,
     this.words,
+    this.group,
+    this.intro = '',
+    this.kind = 'single',
+    this.scoring = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -688,6 +723,10 @@ class ExamItem {
         if (listening) 'listening': true,
         'page': ?page,
         'words': ?words,
+        'group': ?group,
+        if (intro.isNotEmpty) 'intro': intro,
+        if (kind != 'single') 'kind': kind,
+        if (scoring.isNotEmpty) 'scoring': scoring,
       };
 
   factory ExamItem.fromJson(Map<String, dynamic> j) {
@@ -702,6 +741,8 @@ class ExamItem {
     var ci = num.tryParse('${j['correctIndex']}')?.toInt() ?? 0;
     if (ci < 0 || ci >= opts.length) ci = 0;
     final pid = '${j['passageId'] ?? ''}'.trim();
+    final group = '${j['group'] ?? ''}'.trim();
+    final kind = '${j['kind'] ?? ''}';
     return ExamItem(
       number: '${j['number'] ?? ''}',
       passageId: pid.isEmpty ? null : pid,
@@ -715,6 +756,13 @@ class ExamItem {
       listening: j['listening'] == true,
       page: page != null && page > 0 ? page : null,
       words: words.isEmpty ? null : words,
+      group: group.isEmpty ? null : group,
+      intro: '${j['intro'] ?? ''}'.trim(),
+      kind: type == 'mcq' && (kind == 'yesno' || kind == 'match') ? kind : 'single',
+      scoring: [
+        for (final v in (j['scoring'] as List? ?? []))
+          if (num.tryParse('$v') case final n?) n.toDouble()
+      ],
     );
   }
 }
@@ -759,12 +807,18 @@ class ExamTest {
     List<ExamPassage>? passages,
     List<ExamItem>? items,
     List<double>? results,
+    this.version = currentVersion,
   })  : createdAt = createdAt ?? DateTime.now(),
         passages = passages ?? [],
         items = items ?? [],
         results = results ?? [];
 
-  double get maxPoints => items.fold(0, (a, i) => a + i.points);
+  /// 2 = nativní převod (skupiny úloh, formátované texty). Starší importy mají 1.
+  int version;
+
+  double get maxPoints =>
+      examPages(this, [for (var i = 0; i < items.length; i++) i])
+          .fold(0.0, (a, p) => a + pageMaxPoints(this, p));
 
   /// Má poslechovou část i s nahrávkou.
   bool get hasListening => audioUrl != null && items.any((i) => i.listening);
@@ -790,7 +844,10 @@ class ExamTest {
         'passages': passages.map((p) => p.toJson()).toList(),
         'items': items.map((i) => i.toJson()).toList(),
         'results': results,
+        'version': version,
       };
+
+  static const currentVersion = 2;
 
   factory ExamTest.fromJson(Map<String, dynamic> j) => ExamTest(
         id: j['id'],
@@ -812,5 +869,40 @@ class ExamTest {
         results: ((j['results'] ?? []) as List)
             .map((e) => (e as num).toDouble())
             .toList(),
+        version: (j['version'] as num?)?.toInt() ?? 1,
       );
+}
+
+/// Rozdělí úlohy (indexy do [ExamTest.items]) na stránky testu: položky jedné
+/// skupiny (ANO/NE, přiřazování) jdou na jednu stránku, ostatní každá zvlášť.
+List<List<int>> examPages(ExamTest t, Iterable<int> indices) {
+  final pages = <List<int>>[];
+  for (final i in indices) {
+    final g = t.items[i].group;
+    if (g != null && pages.isNotEmpty && t.items[pages.last.last].group == g) {
+      pages.last.add(i);
+    } else {
+      pages.add([i]);
+    }
+  }
+  return pages;
+}
+
+/// Bodování skupiny podle klíče, pokud je platné (délka = počet položek + 1).
+List<double>? _scoring(ExamTest t, List<int> page) {
+  final sc = t.items[page.first].scoring;
+  return page.length > 1 && sc.length == page.length + 1 ? sc : null;
+}
+
+double pageMaxPoints(ExamTest t, List<int> page) =>
+    _scoring(t, page)?.reduce((a, b) => a > b ? a : b) ??
+    page.fold(0.0, (a, i) => a + t.items[i].points);
+
+/// Body za stránku; [score] = úspěšnost položky 0–1.
+double pagePoints(ExamTest t, List<int> page, double Function(int) score) {
+  final sc = _scoring(t, page);
+  if (sc == null) {
+    return page.fold(0.0, (a, i) => a + score(i) * t.items[i].points);
+  }
+  return sc[page.where((i) => score(i) >= 0.5).length];
 }
