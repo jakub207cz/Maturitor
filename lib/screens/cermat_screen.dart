@@ -72,8 +72,8 @@ class _CermatScreenState extends State<CermatScreen> {
     final t = await withProgress(
         context,
         audio == null
-            ? 'Stahuji ${c.title} z cermat.gov.cz a AI ho převádí na úlohy… (1–3 minuty)'
-            : 'Stahuji ${c.title} včetně nahrávky poslechu (20–70 MB) a AI ho převádí na úlohy… (2–4 minuty)',
+            ? 'Stahuji ${c.title} z cermat.gov.cz a AI ho převádí na úlohy… (obvykle 2–6 minut)'
+            : 'Stahuji ${c.title} včetně nahrávky poslechu (20–70 MB) a AI ho převádí na úlohy… (obvykle 3–8 minut)',
         () async {
       final zip = audio == null ? null : ExamAudio.fetchZip(audio.toString())
         ?..ignore(); // chyba se ozve až při await níže
@@ -106,7 +106,7 @@ class _CermatScreenState extends State<CermatScreen> {
         onError: (_) => null);
     if (c != null) return _importCatalog(c);
     if (_needKey() || !mounted) return;
-    final t = await withProgress(context, 'AI přepisuje test do appky… (1–3 minuty)', () async {
+    final t = await withProgress(context, 'AI přepisuje test do appky… (obvykle 2–6 minut)', () async {
       final path = await ExamPdf.ensure(old);
       if (path == null) throw Exception('PDF testu v tomto zařízení chybí, importuj ho znovu.');
       final bytes = await File(path).readAsBytes();
@@ -156,7 +156,7 @@ class _CermatScreenState extends State<CermatScreen> {
     }
     if (!mounted) return;
     _added(await withProgress(
-        context, 'AI převádí test na interaktivní úlohy… (může trvat 1–3 minuty)', () async {
+        context, 'AI převádí test na interaktivní úlohy… (obvykle 2–6 minut)', () async {
       final t = await gemini.importExam(format, data);
       await ExamPdf.save(t, data.first.$1);
       return t;

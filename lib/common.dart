@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'cermat_catalog.dart';
 import 'gemini.dart';
 import 'models.dart';
 import 'sync.dart';
@@ -20,7 +21,9 @@ void showError(BuildContext context, Object e) {
         ? e
         : e is GeminiException
             ? e.message
-            : friendlyNetworkError(e)),
+            : e is CermatException
+                ? e.message
+                : friendlyNetworkError(e)),
     backgroundColor: Theme.of(context).colorScheme.error,
     duration: const Duration(seconds: 6),
   ));

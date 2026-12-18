@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -318,6 +319,7 @@ class GeminiClient {
     bool urlContext = false,
     double temperature = 0.7,
     int? maxOutputTokens,
+    Duration timeout = const Duration(minutes: 3),
   }) async {
     if (apiKey.trim().isEmpty) {
       throw GeminiException(
@@ -361,16 +363,22 @@ class GeminiClient {
       useModel = chain[i];
       var attempt = 0;
       while (true) {
-        r = await http
-            .post(
-              Uri.parse('$_base/models/$useModel:generateContent'),
-              headers: {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': apiKey.trim(),
-              },
-              body: jsonEncode(body),
-            )
-            .timeout(const Duration(minutes: 3));
+        try {
+          r = await http
+              .post(
+                Uri.parse('$_base/models/$useModel:generateContent'),
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-goog-api-key': apiKey.trim(),
+                },
+                body: jsonEncode(body),
+              )
+              .timeout(timeout);
+        } on TimeoutException {
+          throw GeminiException(
+              'Gemini ($useModel) neodpověděl do ${timeout.inMinutes} minut. U dlouhých testů se to '
+              'občas stane, když jsou servery Googlu vytížené – zkus to prosím znovu.');
+        }
         if (r.statusCode == 429 && _isZeroQuota(r.body)) {
           // Model nemá na free tieru žádnou kvótu (typicky Pro) → další model.
           _freeTierBlocked.add(useModel);
@@ -417,6 +425,11 @@ class GeminiClient {
     if (cands == null || cands.isEmpty) {
       throw GeminiException('Gemini nevrátil žádnou odpověď.');
     }
+    if (schema != null && cands.first['finishReason'] == 'MAX_TOKENS') {
+      throw GeminiException(
+          'Odpověď Gemini byla příliš dlouhá a useknutá (limit výstupu). Zkus to znovu, '
+          'případně v Nastavení vyber jiný model.');
+    }
     final parts = (cands.first['content']?['parts'] as List?) ?? [];
     final text = parts
         .where((p) => p['text'] != null && p['thought'] != true)
@@ -439,7 +452,8 @@ class GeminiClient {
       {String? system,
       double temperature = 0.7,
       List<(Uint8List, String)> files = const [],
-      int? maxOutputTokens}) async {
+      int? maxOutputTokens,
+      Duration timeout = const Duration(minutes: 3)}) async {
     final r = await _generate(
       contents: [
         {
@@ -457,8 +471,13 @@ class GeminiClient {
       schema: schema,
       temperature: temperature,
       maxOutputTokens: maxOutputTokens,
+      timeout: timeout,
     );
-    return Map<String, dynamic>.from(jsonDecode(r.text));
+    try {
+      return Map<String, dynamic>.from(jsonDecode(r.text));
+    } on FormatException {
+      throw GeminiException('Gemini vrátil neúplnou odpověď. Zkus to prosím znovu.');
+    }
   }
 
   /// Seznam modelů dostupných pro tento klíč (pro výběr v nastavení).
@@ -542,6 +561,8 @@ class GeminiClient {
       files: files,
       temperature: 0.1,
       maxOutputTokens: 65536,
+      // Doslovný přepis celého testu je dlouhý výstup, generování trvá i přes 3 minuty.
+      timeout: const Duration(minutes: 12),
     );
     return _examFromJson(j, 'import');
   }

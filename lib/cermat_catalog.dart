@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -65,11 +66,23 @@ class CermatCatalog {
   }
 
   static Future<Uint8List> fetchPdf(Uri u) async {
-    final r = await http.get(u).timeout(const Duration(minutes: 1));
-    if (r.statusCode >= 300) {
-      throw Exception('CERMAT soubor nevrátil (${r.statusCode}). Zkus to později.');
+    for (var attempt = 0;; attempt++) {
+      try {
+        final r = await http.get(u).timeout(const Duration(minutes: 2));
+        if (r.statusCode >= 300) {
+          throw CermatException(
+              'CERMAT soubor nevrátil (chyba ${r.statusCode}). Zkus to později.');
+        }
+        return r.bodyBytes;
+      } on CermatException {
+        rethrow;
+      } catch (_) {
+        if (attempt < 1) continue; // jedno opakování při výpadku spojení
+        throw CermatException(
+            'Nepodařilo se stáhnout test z maturita.cermat.gov.cz (server neodpovídá). '
+            'Zkontroluj internet a zkus to prosím za chvíli.');
+      }
     }
-    return r.bodyBytes;
   }
 
   /// Stáhne zadání a klíč jako PDF pro import přes Gemini.
@@ -77,4 +90,11 @@ class CermatCatalog {
     final files = await Future.wait([fetchPdf(t.testUrl), fetchPdf(t.keyUrl)]);
     return [for (final f in files) (f, 'application/pdf')];
   }
+}
+
+class CermatException implements Exception {
+  final String message;
+  CermatException(this.message);
+  @override
+  String toString() => message;
 }
