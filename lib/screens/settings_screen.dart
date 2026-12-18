@@ -2,7 +2,9 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common.dart';
+import '../dictation.dart';
 import '../gemini.dart';
+import '../local_speech.dart';
 import '../models.dart';
 import '../notifications.dart';
 import '../updater.dart';
@@ -19,6 +21,91 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final _model = TextEditingController(text: store.settings.model);
   bool _showKey = false;
   List<String> _models = [];
+  final _speech = LocalSpeech.instance;
+  Set<String> _downloaded = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshSpeech();
+  }
+
+  Future<void> _refreshSpeech() async {
+    await _speech.load();
+    final d = <String>{};
+    for (final m in speechModels) {
+      if (await _speech.isDownloaded(m)) d.add(m.id);
+    }
+    if (mounted) setState(() => _downloaded = d);
+  }
+
+  List<Widget> _dictationSection(TextTheme tt) => [
+        Text('Diktování odpovědí', style: tt.titleMedium),
+        RadioGroup<String>(
+          groupValue: _speech.engine,
+          onChanged: (v) {
+            if (v == null) return;
+            setState(() => _speech.engine = v);
+            _speech.save();
+          },
+          child: const Column(children: [
+            RadioListTile<String>(
+              value: 'local',
+              contentPadding: EdgeInsets.zero,
+              title: Text('V zařízení (offline, Whisper)'),
+              subtitle: Text('Nahrávka nikam neodchází a nespotřebuje kvótu Gemini.'),
+            ),
+            RadioListTile<String>(
+              value: 'gemini',
+              contentPadding: EdgeInsets.zero,
+              title: Text('Přes Gemini (online)'),
+              subtitle: Text('Nic se nestahuje, ale potřebuje internet a API klíč.'),
+            ),
+          ]),
+        ),
+        if (!_speech.useGemini)
+          ValueListenableBuilder<double?>(
+            valueListenable: _speech.progress,
+            builder: (context, p, _) => Column(children: [
+              for (final m in speechModels)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(m.id == _speech.modelId
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked),
+                  title: Text('${m.label} · ${m.approxMb} MB'),
+                  subtitle: Text(_speech.downloadingId == m.id && p != null
+                      ? 'Stahuji… ${(p * 100).toStringAsFixed(0)} %'
+                      : '${m.description}${_downloaded.contains(m.id) ? '\nStaženo ✅' : ''}'),
+                  isThreeLine: true,
+                  onTap: () async {
+                    setState(() => _speech.modelId = m.id);
+                    await _speech.save();
+                    if (!_downloaded.contains(m.id) && context.mounted) {
+                      await showSpeechModelDialog(context);
+                      await _refreshSpeech();
+                    }
+                  },
+                  trailing: _downloaded.contains(m.id)
+                      ? IconButton(
+                          tooltip: 'Smazat model',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () async {
+                            if (!await confirm(context, 'Smazat ${m.label}?',
+                                body: 'Uvolní se asi ${m.approxMb} MB. Před dalším diktováním se stáhne znovu.',
+                                ok: 'Smazat')) {
+                              return;
+                            }
+                            await _speech.release().catchError((_) {});
+                            await _speech.delete(m);
+                            await _refreshSpeech();
+                          },
+                        )
+                      : null,
+                ),
+            ]),
+          ),
+      ];
 
   @override
   void dispose() {
@@ -171,6 +258,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   }
                 : null,
           ),
+
+          // ---------- Diktování ----------
+          const Divider(height: 32),
+          ..._dictationSection(tt),
 
           // ---------- AI ----------
           const Divider(height: 32),
